@@ -7,12 +7,14 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hypemotiv/services/audio_service.dart';
+import 'package:hypemotiv/services/alarm_service.dart';
 import 'package:hypemotiv/services/custom_sound_service.dart';
 import 'package:hypemotiv/services/hype_api.dart';
 import 'package:hypemotiv/services/notification_service.dart';
 import 'package:hypemotiv/services/proof_service.dart';
 import 'package:hypemotiv/services/sound_service.dart';
 import 'package:hypemotiv/services/tts_service.dart';
+import 'package:hypemotiv/models/alarm.dart';
 import 'package:hypemotiv/screens/sound_picker_screen.dart';
 import 'package:hypemotiv/screens/task_picker_screen.dart';
 import 'package:hypemotiv/utils/sound_catalog.dart';
@@ -93,23 +95,59 @@ class _ArenaScreenState extends State<ArenaScreen> {
   static const String _alarmsKey = 'hypemotiv_alarms';
 
   Future<void> _loadSavedAlarms() async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    final List<String> stored = prefs.getStringList(_alarmsKey) ?? const <String>[];
-    final List<_Protocol> restored = stored
-        .map((String line) => line.split('|'))
-        .where((List<String> parts) => parts.length >= 3)
-        .map(
-          (List<String> parts) => _Protocol(
-            time: parts[0],
-            title: parts[1],
-            subtitle: parts[2],
-            soundName: parts.length > 3 ? parts[3] : 'Bruh',
-            voice: parts.length > 4 ? parts[4] : 'Calm',
-          ),
-        )
-        .toList();
+    // Load from Hive (AlarmService) — the single source of truth.
+    final hiveAlarms = AlarmService().getAllAlarms();
+    final fromHive = hiveAlarms.map((alarm) {
+      final time = _formatTime(alarm.scheduledTime);
+      return _Protocol(
+        time: time,
+        title: alarm.title,
+        subtitle: '',
+        soundName: _soundNameFromUrl(alarm.audioUrl),
+        voice: 'Calm',
+        enabled: alarm.enabled,
+      );
+    }).toList();
+
+    // Also load legacy SharedPreferences alarms if Hive is empty.
+    List<_Protocol> restored = fromHive;
+    if (restored.isEmpty) {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final List<String> stored =
+          prefs.getStringList(_alarmsKey) ?? const <String>[];
+      restored = stored
+          .map((String line) => line.split('|'))
+          .where((List<String> parts) => parts.length >= 3)
+          .map(
+            (List<String> parts) => _Protocol(
+              time: parts[0],
+              title: parts[1],
+              subtitle: parts[2],
+              soundName: parts.length > 3 ? parts[3] : 'Bruh',
+              voice: parts.length > 4 ? parts[4] : 'Calm',
+            ),
+          )
+          .toList();
+    }
+
     if (!mounted || restored.isEmpty) return;
     setState(() => _protocols.addAll(restored));
+  }
+
+  /// Format a DateTime as "HH:MM AM".
+  String _formatTime(DateTime dt) {
+    final int hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final String hh = hour12.toString().padLeft(2, '0');
+    final String mm = dt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm ${dt.hour >= 12 ? 'PM' : 'AM'}';
+  }
+
+  /// Map an audio URL back to a display sound name.
+  String _soundNameFromUrl(String url) {
+    for (final option in kAlarmSounds) {
+      if (option['url'] == url) return option['name']!;
+    }
+    return 'Bruh';
   }
 
   Future<void> _loadDrill() async {
@@ -151,6 +189,27 @@ class _ArenaScreenState extends State<ArenaScreen> {
     if (created == null || !mounted) return;
 
     setState(() => _protocols.add(created));
+
+    // Persist to Hive (AlarmService) — single source of truth.
+    final DateTime? scheduled = _parseClock(created.time);
+    if (scheduled != null) {
+      final soundOption = kAlarmSounds.firstWhere(
+        (o) => o['name'] == created.soundName,
+        orElse: () => kAlarmSounds.first,
+      );
+      await AlarmService().saveAlarm(
+        Alarm(
+          id: 'alarm_${created.time}_${created.title}',
+          title: created.title,
+          scheduledTime: scheduled,
+          audioUrl: soundOption['url']!,
+          enabled: created.enabled,
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+
+    // Also keep legacy SharedPreferences in sync.
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final List<String> stored =
         List<String>.from(prefs.getStringList(_alarmsKey) ?? const <String>[]);
@@ -159,7 +218,6 @@ class _ArenaScreenState extends State<ArenaScreen> {
     );
     await prefs.setStringList(_alarmsKey, stored);
 
-    final DateTime? scheduled = _parseClock(created.time);
     if (scheduled != null) {
       await NotificationService().scheduleAlarm(
         when: scheduled.isBefore(DateTime.now())
@@ -419,6 +477,30 @@ class _ArenaScreenState extends State<ArenaScreen> {
                                   _protocols[index] =
                                       protocol.copyWith(enabled: value);
                                 });
+                                // Persist to Hive.
+                                try {
+                                  final hiveAlarm = AlarmService()
+                                      .getAllAlarms()
+                                      .firstWhere(
+                                        (a) =>
+                                            a.title == protocol.title &&
+                                            _formatTime(a.scheduledTime) ==
+                                                protocol.time,
+                                      );
+                                  AlarmService().updateAlarm(
+                                    Alarm(
+                                      id: hiveAlarm.id,
+                                      title: hiveAlarm.title,
+                                      scheduledTime: hiveAlarm.scheduledTime,
+                                      audioUrl: hiveAlarm.audioUrl,
+                                      enabled: value,
+                                      createdAt: hiveAlarm.createdAt,
+                                    ),
+                                  );
+                                } catch (_) {
+                                  // Hive alarm may not exist yet; SharedPreferences
+                                  // still holds the legacy copy.
+                                }
                               },
                             ),
                           ],
@@ -552,7 +634,24 @@ class _ProtocolDialogState extends State<_ProtocolDialog> {
         children: <Widget>[
           TextField(
             controller: _timeController,
-            decoration: const InputDecoration(labelText: 'Time (HH:MM AM)'),
+            readOnly: true,
+            onTap: () async {
+              final TimeOfDay? picked = await showTimePicker(
+                context: context,
+                initialTime: const TimeOfDay(hour: 6, minute: 0),
+              );
+              if (picked != null) {
+                final int hour12 = picked.hourOfPeriod == 0 ? 12 : picked.hourOfPeriod;
+                final String period = picked.period == DayPeriod.am ? 'AM' : 'PM';
+                final String hh = hour12.toString().padLeft(2, '0');
+                final String mm = picked.minute.toString().padLeft(2, '0');
+                _timeController.text = '$hh:$mm $period';
+              }
+            },
+            decoration: const InputDecoration(
+              labelText: 'Time (Tap to pick AM/PM)',
+              suffixIcon: Icon(Icons.access_time),
+            ),
           ),
           const SizedBox(height: 10),
           TextField(

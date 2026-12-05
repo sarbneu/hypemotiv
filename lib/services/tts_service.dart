@@ -82,12 +82,6 @@ class TTSService {
     await _flutterTts.stop();
   }
 
-  /// Get the current speaking status.
-  Future<void> getStatus() async {
-    // Status check is optional - simplified to avoid API mismatch
-    await _flutterTts.stop();
-  }
-
   /// Set the language.
   Future<void> setLanguage(String lang) async {
     await _flutterTts.setLanguage(lang);

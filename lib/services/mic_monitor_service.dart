@@ -52,7 +52,8 @@ class MicMonitorService {
           available: false,
           averageDb: 0,
           disturbances: 0,
-          message: 'Microphone permission was not granted.',
+          message: 'Microphone permission was not granted. '
+              'Grant microphone permission in system settings.',
         );
       }
 

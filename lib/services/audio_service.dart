@@ -1,7 +1,7 @@
 /// Audio playback for alarm sounds, ripped clips and voice messages.
 ///
-/// Falls back to a verified, publicly reachable sound when a URL is empty or
-/// fails, so the alarm always makes a noise even with no backend connection.
+/// Multi-platform audio service with direct byte streaming, local asset fallback,
+/// and reliable web/native media handling.
 library;
 
 import 'package:audioplayers/audioplayers.dart';
@@ -14,43 +14,27 @@ class AudioService {
   factory AudioService() => _instance;
   AudioService._internal();
 
-  /// Bundled sound: no network, no CORS, no backend needed.
-  static const String localTestSound = 'assets/audio/test_alarm.wav';
+  /// Bundled sound asset path for audioplayers.
+  static const String localTestAsset = 'audio/test_alarm.wav';
 
-  /// Play the bundled sound directly. This is the simplest sound check.
-  Future<void> playLocalTest({bool loop = false}) async {
-    try {
-      await _audioPlayer.stop();
-      await _audioPlayer.setReleaseMode(
-        loop ? ReleaseMode.loop : ReleaseMode.release,
-      );
-      await _audioPlayer.setSourceAsset(localTestSound);
-      await _audioPlayer.setVolume(1.0);
-      await _audioPlayer.resume();
-    } catch (e) {
-      debugPrint('AudioService: local test sound failed: $e');
-      await play(fallbackSoundUrl, loop: loop);
-    }
-  }
-
-  /// Verified reachable meme sound (HTTP 200, audio/mpeg).
+  /// Verified reachable meme sound.
   static const String fallbackSoundUrl =
       'https://www.myinstants.com/media/sounds/bruh-sound-effect_WstdzdM.mp3';
 
-  static const Duration _fetchTimeout = Duration(seconds: 15);
+  static const Duration _fetchTimeout = Duration(seconds: 10);
 
-  late AudioPlayer _audioPlayer;
+  AudioPlayer? _audioPlayer;
 
   Future<void> init() async {
-    _audioPlayer = AudioPlayer();
+    _audioPlayer ??= AudioPlayer();
     try {
-      await _audioPlayer.setAudioContext(
+      await _audioPlayer!.setAudioContext(
         AudioContext(
           android: AudioContextAndroid(
             isSpeakerphoneOn: true,
             stayAwake: true,
-            contentType: AndroidContentType.sonification,
-            usageType: AndroidUsageType.alarm,
+            contentType: AndroidContentType.music,
+            usageType: AndroidUsageType.media,
             audioFocus: AndroidAudioFocus.gain,
           ),
           iOS: AudioContextIOS(
@@ -59,100 +43,124 @@ class AudioService {
           ),
         ),
       );
-      await _audioPlayer.setVolume(1.0);
+      await _audioPlayer!.setVolume(1.0);
     } catch (_) {
-      // Some platforms do not support configuring the audio context.
+      // Audio context configuration is unsupported on some platforms.
     }
   }
 
-  /// Play a local file path or a remote URL.
+  AudioPlayer get _player {
+    _audioPlayer ??= AudioPlayer();
+    return _audioPlayer!;
+  }
+
+  /// Play the bundled test alarm sound directly from local assets.
+  Future<void> playLocalTest({bool loop = false}) async {
+    try {
+      await _player.stop();
+      await _player.setReleaseMode(
+        loop ? ReleaseMode.loop : ReleaseMode.release,
+      );
+      await _player.setVolume(1.0);
+      await _player.play(AssetSource(localTestAsset));
+    } catch (e) {
+      debugPrint('AudioService: local test sound failed ($e); using fallback URL');
+      await play(fallbackSoundUrl, loop: loop);
+    }
+  }
+
+  /// Play a local file path, asset, or remote HTTP(S) URL.
   Future<void> play(String audioUrl, {bool loop = false}) async {
     final String source =
         audioUrl.trim().isEmpty ? fallbackSoundUrl : audioUrl.trim();
     try {
-      // On web, only http(s) can be fetched. Reject file://, blob:, data: and
-      // custom schemes before http.get produces a confusing "Invalid scheme".
       if (kIsWeb && HypeApi.isUnsupportedAudioScheme(source)) {
-        throw StateError(
-          'Unsupported audio scheme in "$source" '
-          '(only http/https URLs can be played on web)',
-        );
+        throw StateError('Unsupported audio scheme in "$source" on web');
       }
-      final String playable = HypeApi.playableUrl(source);
-      await _audioPlayer.stop();
-      await _audioPlayer.setReleaseMode(
+
+      await _player.stop();
+      await _player.setReleaseMode(
         loop ? ReleaseMode.loop : ReleaseMode.release,
       );
-      // On web, audioplayers creates an HTMLAudioElement with
-      // crossOrigin=anonymous. Feeding bytes avoids that CORS path entirely.
-      if (kIsWeb) {
-        final http.Response response =
-            await http.get(Uri.parse(playable)).timeout(_fetchTimeout);
-        await _setSourceFromResponse(response, playable);
-      } else if (source.startsWith('/')) {
-        // Custom sounds saved by CustomSoundService on the device.
-        await _audioPlayer.setSourceDeviceFile(source);
+      await _player.setVolume(1.0);
+
+      if (source.startsWith('/') || source.startsWith('file://')) {
+        // Local device file path
+        final String cleanPath = source.replaceFirst(RegExp(r'^file://'), '');
+        await _player.play(DeviceFileSource(cleanPath));
+      } else if (source.startsWith('assets/') || source.startsWith('audio/')) {
+        // Bundled asset path
+        final String cleanAsset = source.replaceFirst(RegExp(r'^assets/'), '');
+        await _player.play(AssetSource(cleanAsset));
       } else {
-        await _audioPlayer.setSourceUrl(playable);
+        // Remote HTTP/HTTPS URL (e.g. MyInstants MP3)
+        bool playedSuccessfully = false;
+
+        // Step 1: Fetch audio bytes directly with user-agent headers.
+        // This solves cross-origin, user-agent, and redirect issues across Android/iOS/Web/macOS.
+        try {
+          final String targetUrl = kIsWeb ? HypeApi.playableUrl(source) : source;
+          final response = await http
+              .get(
+                Uri.parse(targetUrl),
+                headers: const {
+                  'User-Agent':
+                      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                  'Accept': 'audio/mpeg,audio/*;q=0.9,*/*;q=0.8',
+                },
+              )
+              .timeout(_fetchTimeout);
+
+          if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+            await _player.play(BytesSource(response.bodyBytes));
+            playedSuccessfully = true;
+          }
+        } catch (byteErr) {
+          debugPrint('AudioService: byte download failed for $source ($byteErr)');
+        }
+
+        // Step 2: If direct byte streaming failed, attempt native URL streaming
+        if (!playedSuccessfully) {
+          try {
+            await _player.play(UrlSource(source));
+            playedSuccessfully = true;
+          } catch (urlErr) {
+            debugPrint('AudioService: UrlSource failed for $source ($urlErr)');
+          }
+        }
+
+        // Step 3: If both byte fetch and UrlSource failed, throw to trigger asset fallback
+        if (!playedSuccessfully) {
+          throw StateError('Failed to play remote URL "$source"');
+        }
       }
-      await _audioPlayer.resume();
     } catch (e) {
-      debugPrint('AudioService: could not play $source ($e); using fallback');
-      await _playFallback();
+      debugPrint('AudioService: play failed for $source ($e); playing local asset fallback');
+      await _playFallback(loop: loop);
     }
   }
 
-  /// Validate the web response before handing it to audioplayers: an HTML
-  /// error page or an empty/HTML body would otherwise be "played" silently.
-  /// MIME type is decided by the backend proxy; the client checks magic bytes.
-  Future<void> _setSourceFromResponse(
-    http.Response response,
-    String url,
-  ) async {
-    if (response.statusCode != 200) {
-      throw StateError('Audio HTTP ${response.statusCode} from $url');
-    }
-    final int length = response.bodyBytes.length;
-    if (length == 0) {
-      throw StateError('Empty audio response from $url');
-    }
-    final String? format = HypeApi.detectAudioFormat(response.bodyBytes);
-    if (format == null) {
-      final String kind = HypeApi.looksLikeHtml(response.bodyBytes)
-          ? 'HTML/error page'
-          : 'unrecognised bytes';
-      throw StateError(
-        'Response from $url is not audio ($kind, $length bytes)',
-      );
-    }
-    debugPrint('AudioService: fetched $format audio ($length bytes) from $url');
-    await _audioPlayer.setSourceBytes(response.bodyBytes);
-  }
-
-  Future<void> _playFallback() async {
+  /// Guaranteed offline local asset fallback (requires no network connection).
+  Future<void> _playFallback({bool loop = false}) async {
     try {
-      await _audioPlayer.stop();
-      final String url = HypeApi.playableUrl(fallbackSoundUrl);
-      if (kIsWeb) {
-        final http.Response response =
-            await http.get(Uri.parse(url)).timeout(_fetchTimeout);
-        await _setSourceFromResponse(response, url);
-      } else {
-        await _audioPlayer.setSourceUrl(url);
-      }
-      await _audioPlayer.resume();
+      await _player.stop();
+      await _player.setReleaseMode(
+        loop ? ReleaseMode.loop : ReleaseMode.release,
+      );
+      await _player.setVolume(1.0);
+      await _player.play(AssetSource(localTestAsset));
     } catch (e) {
-      debugPrint('AudioService: fallback also failed: $e');
+      debugPrint('AudioService: local asset fallback also failed: $e');
     }
   }
 
-  Future<void> pause() => _audioPlayer.pause();
-  Future<void> resume() => _audioPlayer.resume();
-  Future<void> stop() => _audioPlayer.stop();
-  Future<Duration?> getDuration() => _audioPlayer.getDuration();
+  Future<void> pause() => _player.pause();
+  Future<void> resume() => _player.resume();
+  Future<void> stop() => _player.stop();
+  Future<Duration?> getDuration() => _player.getDuration();
 
-  bool get isPlaying => _audioPlayer.state == PlayerState.playing;
-  PlayerState get state => _audioPlayer.state;
+  bool get isPlaying => _player.state == PlayerState.playing;
+  PlayerState get state => _player.state;
 
   Future<void> togglePlayPause() async {
     if (isPlaying) {
@@ -162,5 +170,5 @@ class AudioService {
     }
   }
 
-  Future<void> dispose() => _audioPlayer.dispose();
+  Future<void> dispose() => _player.dispose();
 }

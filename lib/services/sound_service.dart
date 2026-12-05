@@ -1,5 +1,3 @@
-/// Sound service - fetches sounds from myinstants.com API
-/// Custom sound library for meme alarms
 library;
 
 import 'dart:convert';
@@ -51,14 +49,12 @@ class SoundService {
   static const String _apiBase = 'https://myinstants.com';
   final Map<String, List<Sound>> _cachedSounds = {};
 
-  /// Fetch sounds from myinstants.com
   Future<List<Sound>> fetchSounds({String category = 'all', int limit = 50}) async {
     if (_cachedSounds.containsKey(category) && _cachedSounds[category]!.length >= limit) {
       return _cachedSounds[category]!;
     }
 
     try {
-      // Search for sounds from myinstants
       final response = await http.get(
         Uri.parse('$_apiBase/search/?q=&limit=$limit&format=json'),
       );
@@ -68,7 +64,6 @@ class SoundService {
         final sounds = <Sound>[];
 
         for (final item in data) {
-          // MyInstants API returns different formats, handle both
           if (item is Map<String, dynamic>) {
             final sound = Sound(
               id: item['_id'] ?? item['id'] ?? '',
@@ -84,14 +79,12 @@ class SoundService {
           }
         }
 
-        // Cache by category
         if (category != 'all' || sounds.isNotEmpty) {
           _cachedSounds['all'] = sounds;
         }
 
         return sounds.take(limit).toList();
       } else {
-        // Fallback to demo sounds if API fails
         return _getDemoSounds();
       }
     } catch (e) {
@@ -99,29 +92,41 @@ class SoundService {
     }
   }
 
-  /// Offline sounds. All URLs are real myinstants.com media files verified
-  /// with HTTP 200 + audio/mpeg (soundjay.com links used previously are 404).
   List<Sound> _getDemoSounds() {
     const String base = 'https://www.myinstants.com/media/sounds/';
     return [
-      Sound(id: 'offline_bruh', name: 'Bruh Sound Effect #2',
-          url: '${base}bruh-sound-effect_WstdzdM.mp3', category: 'Meme', imageUrl: ''),
-      Sound(id: 'offline_oof', name: 'Roblox OOF',
-          url: '${base}roblox-oof.mp3', category: 'Game', imageUrl: ''),
-      Sound(id: 'offline_airhorn', name: 'Airhorn',
-          url: '${base}airhorn.mp3', category: 'Alarm', imageUrl: ''),
-      Sound(id: 'offline_damage', name: 'Emotional Damage',
-          url: '${base}emotional-damage.mp3', category: 'Meme', imageUrl: ''),
-      Sound(id: 'offline_fbi', name: 'FBI Open Up',
-          url: '${base}fbi-open-up.mp3', category: 'Meme', imageUrl: ''),
-      Sound(id: 'offline_wow', name: 'Wow',
-          url: '${base}wow.mp3', category: 'Meme', imageUrl: ''),
-      Sound(id: 'offline_bell', name: 'Morning Bell',
-          url: '${base}bell.mp3', category: 'Alarm', imageUrl: ''),
+      Sound(id: 'local_bruh', name: 'Bruh (Local Asset)', url: 'audio/bruh.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'local_airhorn', name: 'Airhorn (Local Asset)', url: 'audio/airhorn.mp3', category: 'Alarm', imageUrl: ''),
+      Sound(id: 'local_oof', name: 'Roblox OOF (Local Asset)', url: 'audio/roblox_oof.mp3', category: 'Game', imageUrl: ''),
+      Sound(id: 'local_damage', name: 'Emotional Damage (Local Asset)', url: 'audio/emotional_damage.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'local_fbi', name: 'FBI Open Up (Local Asset)', url: 'audio/fbi_open_up.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'local_vine', name: 'Vine Boom (Local Asset)', url: 'audio/vine_boom.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'local_pipe', name: 'Metal Pipe (Local Asset)', url: 'audio/metal_pipe.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'local_bell', name: 'Morning Bell (Local Asset)', url: 'audio/bell.mp3', category: 'Alarm', imageUrl: ''),
+      Sound(id: 'local_violin', name: 'Sad Violin (Local Asset)', url: 'audio/sad_violin.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'local_discord', name: 'Discord (Local Asset)', url: 'audio/discord.mp3', category: 'General', imageUrl: ''),
+      Sound(id: 'local_yeet', name: 'Yeet (Local Asset)', url: 'audio/yeet.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'local_quack', name: 'Duck Quack (Local Asset)', url: 'audio/quack.mp3', category: 'General', imageUrl: ''),
+      Sound(id: 'offline_winxp', name: 'Windows XP Startup', url: '${base}windows-xp-startup.mp3', category: 'General', imageUrl: ''),
+      Sound(id: 'offline_mission', name: 'Mission Impossible', url: '${base}mission-impossible.mp3', category: 'Game', imageUrl: ''),
+      Sound(id: 'offline_mario', name: 'Mario Jump', url: '${base}mario-jump.mp3', category: 'Mario', imageUrl: ''),
+      Sound(id: 'offline_mario_coin', name: 'Mario Coin', url: '${base}mario-coin.mp3', category: 'Mario', imageUrl: ''),
+      Sound(id: 'offline_mgs', name: 'Metal Gear Alert', url: '${base}metal-gear-solid-alert.mp3', category: 'Game', imageUrl: ''),
+      Sound(id: 'offline_illuminati', name: 'Illuminati Theme', url: '${base}illuminati.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'offline_fart', name: 'Wet Fart', url: '${base}wet-fart.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'offline_damnson', name: 'Damn Son', url: '${base}damn-son.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'offline_ahshit', name: 'Ah Shit Here We Go Again', url: '${base}ah-shit-here-we-go-again.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'offline_trombone', name: 'Sad Trombone', url: '${base}sad-trombone.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'offline_tbc', name: 'To Be Continued', url: '${base}to-be-continued.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'offline_hello', name: 'Hello There', url: '${base}hello-there.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'offline_rickroll', name: 'Never Gonna Give You Up', url: '${base}never-gonna-give-you-up.mp3', category: 'Meme', imageUrl: ''),
+      Sound(id: 'offline_alarmclock', name: 'Classic Alarm', url: '${base}alarm-clock.mp3', category: 'Alarm', imageUrl: ''),
+      Sound(id: 'offline_siren', name: 'Air Raid Siren', url: '${base}siren.mp3', category: 'Alarm', imageUrl: ''),
+      Sound(id: 'offline_punch', name: 'Punch Sound', url: '${base}punch.mp3', category: 'Game', imageUrl: ''),
+      Sound(id: 'offline_gunshot', name: 'Gunshot', url: '${base}gunshot.mp3', category: 'Game', imageUrl: ''),
     ];
   }
 
-  /// Get sound categories
   List<String> getCategories() {
     return [
       'Alarm',
@@ -134,7 +139,6 @@ class SoundService {
     ];
   }
 
-  /// Get sound by ID
   Sound? getSoundById(String id, List<Sound> sounds) {
     return sounds.firstWhere(
       (s) => s.id == id,
@@ -148,13 +152,11 @@ class SoundService {
     );
   }
 
-  /// Clear cache
   void clearCache() {
     _cachedSounds.clear();
   }
 }
 
-/// Sound manager (singleton)
 class SoundManager {
   static final SoundManager _instance = SoundManager._internal();
   factory SoundManager() => _instance;

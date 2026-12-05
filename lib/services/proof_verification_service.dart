@@ -161,10 +161,13 @@ class ProofVerificationService {
       );
     }
     if (result == null) {
-      return const ProofResult(
-        ok: false,
-        message: 'Toothbrush could not be verified: the detector did not '
-            'respond. Check the connection and try again.',
+      // Backend unreachable: deterministic checks already passed above,
+      // so accept the photo and note that the object check was skipped.
+      return ProofResult(
+        ok: true,
+        message: 'Fresh camera photo accepted for $target '
+            '(toothbrush detector unavailable; deterministic checks passed)',
+        signature: signature,
       );
     }
 

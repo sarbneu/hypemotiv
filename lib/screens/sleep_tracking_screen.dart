@@ -115,20 +115,44 @@ class _SleepTrackingSectionState extends State<SleepTrackingSection> {
           children: [
             TextField(
               controller: bedController,
+              readOnly: true,
+              onTap: () async {
+                final TimeOfDay? picked = await showTimePicker(
+                  context: context,
+                  initialTime: const TimeOfDay(hour: 22, minute: 30),
+                );
+                if (picked != null) {
+                  final hh = picked.hour.toString().padLeft(2, '0');
+                  final mm = picked.minute.toString().padLeft(2, '0');
+                  bedController.text = '$hh:$mm';
+                }
+              },
               decoration: const InputDecoration(
-                labelText: 'Bedtime (HH:mm)',
+                labelText: 'Bedtime (Tap to pick)',
+                suffixIcon: Icon(Icons.bedtime),
                 border: OutlineInputBorder(),
               ),
-              keyboardType: TextInputType.datetime,
             ),
             const SizedBox(height: 12),
             TextField(
               controller: wakeController,
+              readOnly: true,
+              onTap: () async {
+                final TimeOfDay? picked = await showTimePicker(
+                  context: context,
+                  initialTime: const TimeOfDay(hour: 6, minute: 30),
+                );
+                if (picked != null) {
+                  final hh = picked.hour.toString().padLeft(2, '0');
+                  final mm = picked.minute.toString().padLeft(2, '0');
+                  wakeController.text = '$hh:$mm';
+                }
+              },
               decoration: const InputDecoration(
-                labelText: 'Wake time (HH:mm)',
+                labelText: 'Wake time (Tap to pick)',
+                suffixIcon: Icon(Icons.wb_sunny),
                 border: OutlineInputBorder(),
               ),
-              keyboardType: TextInputType.datetime,
             ),
           ],
         ),

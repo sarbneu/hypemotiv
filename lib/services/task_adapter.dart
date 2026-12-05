@@ -19,13 +19,18 @@ class TaskAdapter extends TypeAdapter<Task> {
 
   @override
   Task read(BinaryReader reader) {
+    final id = reader.readString();
+    final title = reader.readString();
+    final emoji = reader.readString();
+    final completed = reader.readBool();
+    final completedAtStr = reader.readString();
     return Task(
-      id: reader.readString(),
-      title: reader.readString(),
-      emoji: reader.readString(),
-      completed: reader.readBool(),
-      completedAt: reader.readString().isNotEmpty
-          ? DateTime.parse(reader.readString())
+      id: id,
+      title: title,
+      emoji: emoji,
+      completed: completed,
+      completedAt: completedAtStr.isNotEmpty
+          ? DateTime.parse(completedAtStr)
           : null,
     );
   }

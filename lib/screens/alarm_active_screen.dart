@@ -31,7 +31,6 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
       "The Boats?!";
 
   Timer? _clockTimer;
-  DateTime _now = DateTime(2026, 1, 1, 7, 23, 27);
   bool _disarmed = false;
   bool _uploading = false;
   int _mathA = 24;
@@ -42,6 +41,8 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
   ProofSignature? _firstProofSignature;
   List<String> _requiredTasks = wakeTasks.map((WakeTask task) => task.id).toList();
 
+  DateTime _now = DateTime.now();
+
   bool get _requireMaths => _requiredTasks.contains('maths');
   bool get _requirePhoto => _requiredTasks.contains('photo');
 
@@ -50,6 +51,9 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
   @override
   void initState() {
     super.initState();
+    // Automatically play alarm sound on loop when active alarm screen opens
+    AudioService().playLocalTest(loop: true);
+
     TaskSelectionService().selected().then((List<String> ids) {
       if (mounted) setState(() => _requiredTasks = ids);
     });
@@ -69,6 +73,7 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
   void dispose() {
     _clockTimer?.cancel();
     _mathController.dispose();
+    AudioService().stop();
     super.dispose();
   }
 
@@ -93,12 +98,19 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
   }
 
   void _checkMath() {
-    final int? answer = int.tryParse(_mathController.text.trim());
-    if (answer == _mathA * _mathB) {
+    final String text = _mathController.text.trim();
+    if (text.isEmpty) {
+      _toast('Please enter an answer.');
+      return;
+    }
+    final int? answer = int.tryParse(text);
+    final int expected = _mathA * _mathB;
+    if (answer != null && answer == expected) {
       setState(() => _mathSolved = true);
-      _toast('Maths task complete');
+      _toast('Correct! Maths task completed.');
     } else {
-      _toast('Wrong answer. Try again.');
+      _toast('Incorrect answer ($expected expected). Try again.');
+      _mathController.clear();
     }
   }
 
@@ -349,8 +361,8 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
                         const SizedBox(height: 8),
                         Text(
                           '$_mathA × $_mathB = ?',
-                          style: const TextStyle(
-                            color: Color(0xFF1F2933),
+                          style: TextStyle(
+                            color: CyberTheme.white,
                             fontSize: 22,
                             fontWeight: FontWeight.w700,
                           ),

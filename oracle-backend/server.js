@@ -1067,7 +1067,16 @@ function extractMediaUrlFromHtml(html, pageUrl) {
   $('meta[property="og:audio"], meta[name="og:audio"], ' +
     'meta[property="twitter:player:stream"], meta[name="twitter:player:stream"]')
     .each((_, el) => addCandidate($(el).attr('content')));
-  $('audio[src], source[src]').each((_, el) => addCandidate($(el).attr('src')));
+  $('audio[src], source[src], a[href]').each((_, el) => {
+    addCandidate($(el).attr('src'));
+    addCandidate($(el).attr('href'));
+  });
+
+  // Regex scanner for embedded media links (e.g. MyInstants play('...') calls, /media/sounds/...)
+  const mediaMatches = html.match(/(?:https?:\/\/[^"'\s<>]+\.(?:mp3|wav|m4a|ogg|opus))|(?:\/media\/sounds\/[^"'\s<>]+\.(?:mp3|wav|m4a|ogg|opus))/gi);
+  if (mediaMatches) {
+    for (const m of mediaMatches) addCandidate(m);
+  }
 
   $('script[type="application/ld+json"]').each((_, el) => {
     let data;

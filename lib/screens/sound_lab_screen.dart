@@ -20,43 +20,85 @@ final List<Sound> _featuredSounds = <Sound>[
   Sound(
     id: 'bruh_2',
     name: 'Bruh Sound #2',
-    url: 'https://www.myinstants.com/media/sounds/bruh-sound-2.mp3',
+    url: 'audio/bruh.mp3',
     category: 'Meme',
     imageUrl: '',
   ),
   Sound(
     id: 'roblox_oof',
     name: 'Roblox OOF',
-    url: 'https://www.myinstants.com/media/sounds/roblox-oof.mp3',
+    url: 'audio/roblox_oof.mp3',
     category: 'Meme',
     imageUrl: '',
   ),
   Sound(
     id: 'airhorn_stadium',
-    name: 'Airhorn Stadium',
-    url: 'https://www.myinstants.com/media/sounds/airhorn-stadium.mp3',
+    name: 'Airhorn',
+    url: 'audio/airhorn.mp3',
     category: 'Alarm',
     imageUrl: '',
   ),
   Sound(
     id: 'emotional_damage',
     name: 'Emotional Damage!',
-    url: 'https://www.myinstants.com/media/sounds/emotional-damage.mp3',
+    url: 'audio/emotional_damage.mp3',
     category: 'Meme',
     imageUrl: '',
   ),
   Sound(
-    id: 'robert_b_weide',
-    name: 'Robert B. Weide',
-    url: 'https://www.myinstants.com/media/sounds/robert-b-weide.mp3',
+    id: 'vine_boom',
+    name: 'Vine Boom',
+    url: 'audio/vine_boom.mp3',
     category: 'Meme',
     imageUrl: '',
   ),
   Sound(
     id: 'fbi_open_up',
     name: 'FBI Open Up',
-    url: 'https://www.myinstants.com/media/sounds/fbi-open-up.mp3',
+    url: 'audio/fbi_open_up.mp3',
     category: 'Meme',
+    imageUrl: '',
+  ),
+  Sound(
+    id: 'metal_pipe',
+    name: 'Metal Pipe',
+    url: 'audio/metal_pipe.mp3',
+    category: 'Meme',
+    imageUrl: '',
+  ),
+  Sound(
+    id: 'sad_violin',
+    name: 'Sad Violin',
+    url: 'audio/sad_violin.mp3',
+    category: 'Meme',
+    imageUrl: '',
+  ),
+  Sound(
+    id: 'discord',
+    name: 'Discord Notification',
+    url: 'audio/discord.mp3',
+    category: 'General',
+    imageUrl: '',
+  ),
+  Sound(
+    id: 'yeet',
+    name: 'Yeet Sound',
+    url: 'audio/yeet.mp3',
+    category: 'Meme',
+    imageUrl: '',
+  ),
+  Sound(
+    id: 'quack',
+    name: 'Duck Quack',
+    url: 'audio/quack.mp3',
+    category: 'General',
+    imageUrl: '',
+  ),
+  Sound(
+    id: 'bell',
+    name: 'Morning Bell',
+    url: 'audio/bell.mp3',
+    category: 'Alarm',
     imageUrl: '',
   ),
 ];
@@ -160,7 +202,8 @@ class _SoundLabScreenState extends State<SoundLabScreen> {
       _ripBusy = false;
     });
     if (extracted != null) {
-      _toast('Audio extracted');
+      _toast('Audio extracted · Playing preview');
+      await _preview(extracted);
       return;
     }
     final Object? error = data?['error'] ?? data?['message'] ?? data?['details'];
@@ -183,7 +226,12 @@ class _SoundLabScreenState extends State<SoundLabScreen> {
       if (url != null) _ripUrl = url;
       _ripBusy = false;
     });
-    _toast(url == null ? 'Video audio extraction failed' : 'Audio extracted from video');
+    if (url != null) {
+      _toast('Audio extracted from video · Playing preview');
+      await _preview(url);
+    } else {
+      _toast('Video audio extraction failed');
+    }
   }
 
   Future<void> _preview(String? url) async {

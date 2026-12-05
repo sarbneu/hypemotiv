@@ -57,4 +57,4 @@ flutter:
 
   assets:
     - assets/
-    - assets/audio/test_alarm.wav
+    - assets/audio/

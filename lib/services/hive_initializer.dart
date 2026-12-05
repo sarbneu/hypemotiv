@@ -1,5 +1,6 @@
-/// Hive box initialization helper.
 library;
+
+import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:hypemotiv/models/task.dart';
 import 'package:hypemotiv/models/alarm.dart';
@@ -12,19 +13,36 @@ import 'package:hypemotiv/services/sleep_session_adapter.dart';
 
 class HiveInitializer {
   static Future<void> init() async {
-    // Initialize Hive
-    await Hive.initFlutter();
+    try {
+      await Hive.initFlutter();
 
-    // Register adapters (create instances)
-    Hive.registerAdapter(TaskAdapter());
-    Hive.registerAdapter(AlarmAdapter());
-    Hive.registerAdapter(StreakAdapter());
-    Hive.registerAdapter(SleepSessionAdapter());
+      if (!Hive.isAdapterRegistered(0)) {
+        Hive.registerAdapter(TaskAdapter());
+      }
+      if (!Hive.isAdapterRegistered(1)) {
+        Hive.registerAdapter(AlarmAdapter());
+      }
+      if (!Hive.isAdapterRegistered(2)) {
+        Hive.registerAdapter(StreakAdapter());
+      }
+      if (!Hive.isAdapterRegistered(3)) {
+        Hive.registerAdapter(SleepSessionAdapter());
+      }
 
-    // Open boxes
-    await Hive.openBox<Task>('checklist');
-    await Hive.openBox<Alarm>('alarms');
-    await Hive.openBox<Streak>('streaks');
-    await Hive.openBox<SleepSession>('sleep_sessions');
+      if (!Hive.isBoxOpen('checklist')) {
+        await Hive.openBox<Task>('checklist');
+      }
+      if (!Hive.isBoxOpen('alarms')) {
+        await Hive.openBox<Alarm>('alarms');
+      }
+      if (!Hive.isBoxOpen('streaks')) {
+        await Hive.openBox<Streak>('streaks');
+      }
+      if (!Hive.isBoxOpen('sleep_sessions')) {
+        await Hive.openBox<SleepSession>('sleep_sessions');
+      }
+    } catch (e) {
+      debugPrint('HiveInitializer error: $e');
+    }
   }
 }
