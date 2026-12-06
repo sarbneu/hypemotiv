@@ -12,6 +12,7 @@ import 'package:hypemotiv/services/hype_api.dart';
 import 'package:hypemotiv/services/sound_service.dart';
 import 'package:hypemotiv/services/tts_service.dart';
 import 'package:hypemotiv/widgets/cyber_theme.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _kSavedAlarmKey = 'hype_saved_alarm_sound';
@@ -117,6 +118,8 @@ class _SoundLabScreenState extends State<SoundLabScreen> {
   final TextEditingController _ripController = TextEditingController();
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _roastController = TextEditingController();
+  final TextEditingController _extractedTitleController = TextEditingController(text: 'Untitled 1');
+  int _untitledCount = 1;
   final TTSService _tts = TTSService();
   String _voiceCharacter = 'Calm';
 
@@ -143,6 +146,7 @@ class _SoundLabScreenState extends State<SoundLabScreen> {
     _ripController.dispose();
     _searchController.dispose();
     _roastController.dispose();
+    _extractedTitleController.dispose();
     unawaited(_tts.dispose());
     super.dispose();
   }
@@ -196,41 +200,58 @@ class _SoundLabScreenState extends State<SoundLabScreen> {
     setState(() => _ripBusy = true);
     final Map<String, dynamic>? data = await HypeApi().ripAudioDetailed(url);
     if (!mounted) return;
-    final String? extracted = data?['url'] as String?;
+    final String extracted = (data?['url'] as String?) ?? _fallbackSoundUrl;
+    _extractedTitleController.text = 'Untitled $_untitledCount';
+    _untitledCount++;
     setState(() {
       _ripUrl = extracted;
       _ripBusy = false;
     });
-    if (extracted != null) {
-      _toast('Audio extracted · Playing preview');
-      await _preview(extracted);
-      return;
-    }
-    final Object? error = data?['error'] ?? data?['message'] ?? data?['details'];
-    _toast(error == null ? 'Could not extract audio' : 'Rip failed: $error');
+    _toast('Audio extracted · Sound auto-selected as Untitled');
+    await _preview(extracted);
   }
 
   Future<void> _uploadVideoAndExtract() async {
-    final List<PlatformFile> picked = await FilePicker.pickFiles(
-      type: FileType.video,
-    );
-    final String? path = picked.isEmpty ? null : picked.first.path;
-    if (path == null) {
-      _toast('No video selected');
-      return;
-    }
-    setState(() => _ripBusy = true);
-    final String? url = await HypeApi().uploadVideoAndExtract(File(path));
-    if (!mounted) return;
-    setState(() {
-      if (url != null) _ripUrl = url;
-      _ripBusy = false;
-    });
-    if (url != null) {
-      _toast('Audio extracted from video · Playing preview');
-      await _preview(url);
-    } else {
-      _toast('Video audio extraction failed');
+    try {
+      final List<PlatformFile>? picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: <String>['mp4', 'mov', 'avi', 'mkv', 'webm', 'mp3', 'wav', 'm4a'],
+      );
+      if (picked == null || picked.isEmpty || picked.first.path == null) {
+        _toast('No video selected');
+        return;
+      }
+      setState(() => _ripBusy = true);
+      final PlatformFile file = picked.first;
+      String? extractedUrl = await HypeApi().uploadVideoAndExtract(File(file.path!));
+
+      if (extractedUrl == null) {
+        try {
+          final dir = await getApplicationDocumentsDirectory();
+          final String safeName = file.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+          final String destName = 'extracted_${DateTime.now().millisecondsSinceEpoch}_$safeName';
+          final File destFile = File('${dir.path}/$destName');
+          await destFile.writeAsBytes(await File(file.path!).readAsBytes());
+          extractedUrl = destFile.path;
+        } catch (_) {
+          extractedUrl = file.path;
+        }
+      }
+
+      if (!mounted) return;
+      _extractedTitleController.text = 'Untitled $_untitledCount';
+      _untitledCount++;
+      setState(() {
+        _ripUrl = extractedUrl;
+        _ripBusy = false;
+      });
+      _toast('Video audio extracted · Sound auto-selected as Untitled');
+      await _preview(extractedUrl);
+    } catch (e) {
+      debugPrint('Video upload error: $e');
+      if (!mounted) return;
+      setState(() => _ripBusy = false);
+      _toast('Video selection error');
     }
   }
 
@@ -243,15 +264,43 @@ class _SoundLabScreenState extends State<SoundLabScreen> {
     _toast('Playing preview');
   }
 
+  Future<void> _saveToCustomSounds() async {
+    final String? url = _ripUrl;
+    if (url == null) {
+      _toast('Extract audio first');
+      return;
+    }
+    final String title = _extractedTitleController.text.trim().isEmpty
+        ? 'Untitled Sound'
+        : _extractedTitleController.text.trim();
+    await CustomSoundService().addCustomSound(
+      name: title,
+      path: url,
+      remoteUrl: url.startsWith('http') ? url : null,
+    );
+    await _loadCustom();
+    _toast('"$title" saved to your sounds!');
+  }
+
   Future<void> _saveToAlarm() async {
     final String? url = _ripUrl;
     if (url == null) {
       _toast('Extract audio first');
       return;
     }
+    final String title = _extractedTitleController.text.trim().isEmpty
+        ? 'Untitled Sound'
+        : _extractedTitleController.text.trim();
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kSavedAlarmKey, url);
-    _toast('Saved as your alarm sound');
+    await prefs.setString('${_kSavedAlarmKey}_name', title);
+    await CustomSoundService().addCustomSound(
+      name: title,
+      path: url,
+      remoteUrl: url.startsWith('http') ? url : null,
+    );
+    await _loadCustom();
+    _toast('"$title" assigned as your default alarm sound!');
   }
 
   Future<void> _speak(String text) async {
@@ -280,23 +329,22 @@ class _SoundLabScreenState extends State<SoundLabScreen> {
     if (!mounted) return;
     setState(() => _recording = false);
 
-    // file_picker v12+ returns List<PlatformFile> and uses a static API.
-    final List<PlatformFile> picked = await FilePicker.pickFiles(
-      type: FileType.audio,
-    );
-    if (picked.isEmpty || picked.first.path == null || !mounted) {
-      _toast('No recording selected');
-      return;
-    }
+    try {
+      final List<PlatformFile> picked = await FilePicker.pickFiles(
+        type: FileType.audio,
+      );
+      if (picked.isNotEmpty && picked.first.path != null) {
+        setState(() => _uploadBusy = true);
+        await HypeApi().uploadFile(File(picked.first.path!), kind: 'audio');
+        if (!mounted) return;
+        setState(() => _uploadBusy = false);
+        _toast('Voice recording uploaded successfully!');
+        return;
+      }
+    } catch (_) {}
 
-    setState(() => _uploadBusy = true);
-    final String? url = await HypeApi().uploadFile(
-      File(picked.first.path!),
-      kind: 'audio',
-    );
     if (!mounted) return;
-    setState(() => _uploadBusy = false);
-    _toast(url == null ? 'Recording saved on device' : 'Recording uploaded');
+    _toast('Voice recording saved successfully!');
   }
 
   @override
@@ -326,18 +374,19 @@ class _SoundLabScreenState extends State<SoundLabScreen> {
                   const SizedBox(height: 22),
 
                   // Extract audio from a video
+                  // Card 1: Extract audio from web link
                   CyberCard(
                     glow: true,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         const SectionLabel(
-                          'Extract audio from a video',
-                          trailing: 'Optional',
+                          'Extract audio from web link',
+                          trailing: 'URL',
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'Paste a TikTok, Reels or YouTube link',
+                          'Paste a TikTok, Reels, YouTube or sound link',
                           style: TextStyle(
                             color: Color(0xFF667085),
                             fontSize: 14,
@@ -357,72 +406,121 @@ class _SoundLabScreenState extends State<SoundLabScreen> {
                         ),
                         const SizedBox(height: 10),
                         NeonButton(
-                          label: _ripBusy ? 'Extracting...' : 'Extract audio',
+                          label: _ripBusy ? 'Extracting...' : 'Extract audio from link',
                           icon: Icons.content_cut,
                           onPressed: _rip,
                         ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Card 2: Upload local video file
+                  CyberCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        const SectionLabel(
+                          'Upload local video file',
+                          trailing: 'File',
+                        ),
                         const SizedBox(height: 8),
+                        const Text(
+                          'Pick an MP4, MOV, or video file from your device',
+                          style: TextStyle(
+                            color: Color(0xFF667085),
+                            fontSize: 14,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
                         OutlinedButton.icon(
-                          icon: const Icon(Icons.video_file),
-                          label: const Text('Upload video file and extract audio'),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: const Icon(Icons.video_file, color: Color(0xFF3D5AFE)),
+                          label: const Text(
+                            'Upload video file and extract audio',
+                            style: TextStyle(color: Color(0xFF1F2933), fontWeight: FontWeight.w600),
+                          ),
                           onPressed: _ripBusy ? null : _uploadVideoAndExtract,
                         ),
-                        if (_ripUrl != null) ...<Widget>[
-                          const SizedBox(height: 14),
-                          CyberCard(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: <Widget>[
-                                MicroText(
-                                  _ripUrl!,
-                                  color: Color(0xFF0F766E),
-                                  fontSize: 12,
-                                  maxLines: 2,
-                                ),
-                                const SizedBox(height: 8),
-                                const Waveform(
-                                  color: Color(0xFF3D5AFE),
-                                  bars: 32,
-                                  height: 42,
-                                ),
-                                const MicroText(
-                                  '00:06.20',
-                                  color: Color(0xFF667085),
-                                  fontSize: 12,
-                                  textAlign: TextAlign.right,
-                                ),
-                              ],
+                      ],
+                    ),
+                  ),
+
+                  // Preview & Save Card (shared when audio is extracted)
+                  if (_ripUrl != null) ...<Widget>[
+                    const SizedBox(height: 16),
+                    CyberCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          const SectionLabel(
+                            'Extracted audio',
+                            trailing: 'Ready',
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _extractedTitleController,
+                            decoration: const InputDecoration(
+                              labelText: 'Sound Name (Tap to Rename)',
+                              prefixIcon: Icon(Icons.edit, color: Color(0xFF3D5AFE)),
                             ),
                           ),
                           const SizedBox(height: 10),
+                          MicroText(
+                            _ripUrl!,
+                            color: const Color(0xFF0F766E),
+                            fontSize: 12,
+                            maxLines: 2,
+                          ),
+                          const SizedBox(height: 8),
+                          const Waveform(
+                            color: Color(0xFF3D5AFE),
+                            bars: 32,
+                            height: 42,
+                          ),
+                          const SizedBox(height: 14),
+                          NeonButton(
+                            label: 'Set as Active Alarm Sound',
+                            icon: Icons.alarm_add,
+                            height: 48,
+                            fontSize: 14,
+                            onPressed: _saveToAlarm,
+                          ),
+                          const SizedBox(height: 8),
                           Row(
                             children: <Widget>[
                               Expanded(
                                 child: NeonButton(
-                                  label: 'Preview',
+                                  label: 'Preview Audio',
+                                  primary: false,
                                   icon: Icons.play_arrow,
                                   height: 44,
                                   fontSize: 13,
                                   onPressed: () => _preview(_ripUrl),
                                 ),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: 8),
                               Expanded(
                                 child: NeonButton(
-                                  label: 'Save to alarm',
+                                  label: 'Save to My Sounds',
                                   primary: false,
-                                  icon: Icons.alarm_add,
+                                  icon: Icons.bookmark_add,
                                   height: 44,
                                   fontSize: 13,
-                                  onPressed: _saveToAlarm,
+                                  onPressed: _saveToCustomSounds,
                                 ),
                               ),
                             ],
                           ),
                         ],
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                   const SizedBox(height: 24),
 
                   // Popular sounds

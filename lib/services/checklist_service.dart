@@ -6,59 +6,52 @@ import 'package:hypemotiv/models/task.dart';
 class ChecklistService {
   static const String boxName = 'checklist';
 
-  late Box<Task> _box;
-
-  ChecklistService() {
-    _box = Hive.box<Task>(boxName);
+  Future<Box<Task>> _getTodayBox() async {
+    final today = DateTime.now().formatYmd();
+    return Hive.openBox<Task>('_day_$today');
   }
 
   /// Seed the 5 default tasks for the day.
   Future<void> seedDailyChecklist() async {
-    final currentDate = DateTime.now().formatYmd();
-    final tasks = _getDefaultTasks();
-    final todayBox = await _getOrCreateDailyBox(currentDate);
-
-    // Check if already seeded for today
+    final todayBox = await _getTodayBox();
     if (todayBox.isEmpty) {
+      final tasks = _getDefaultTasks();
       for (final task in tasks) {
-        final withDate = task.copyWith(
-          id: '${task.id}_$currentDate',
-          completed: false,
-          completedAt: null,
-        );
-        await todayBox.put(task.id, withDate);
+        await todayBox.put(task.id, task);
       }
     }
   }
 
   Future<void> toggleTask(String taskId) async {
-    final task = _box.get(taskId);
+    final todayBox = await _getTodayBox();
+    final task = todayBox.get(taskId);
     if (task == null) return;
     final updated = task.copyWith(
       completed: !task.completed,
       completedAt: !task.completed ? DateTime.now() : null,
     );
-    await _box.put(taskId, updated);
+    await todayBox.put(taskId, updated);
   }
 
   Future<List<Task>> getTodayTasks() async {
-    final today = DateTime.now().formatYmd();
-    final todayBox = await Hive.openBox<Task>('_day_$today');
+    await seedDailyChecklist();
+    final todayBox = await _getTodayBox();
     return todayBox.values.cast<Task>().toList();
   }
 
-  List<Task> getCompletedTasks() {
-    return _box.values
-        .where((t) => t.completed)
-        .cast<Task>()
-        .toList();
+  Future<List<Task>> getCompletedTasks() async {
+    final todayBox = await _getTodayBox();
+    return todayBox.values.where((t) => t.completed).cast<Task>().toList();
   }
 
-  int get completedCount => _box.values.where((t) => t.completed).length;
+  Future<int> getCompletedCount() async {
+    final completed = await getCompletedTasks();
+    return completed.length;
+  }
 
-  /// Reset all tasks (for new day).
   Future<void> resetAll() async {
-    await _box.clear();
+    final todayBox = await _getTodayBox();
+    await todayBox.clear();
   }
 
   List<Task> _getDefaultTasks() {
@@ -70,14 +63,8 @@ class ChecklistService {
       Task(id: 'clean', title: 'Tidy up my space', emoji: '🧹'),
     ];
   }
-
-  /// Get or create a daily box for the given date.
-  Future<Box<Task>> _getOrCreateDailyBox(String date) async {
-    return Hive.openBox<Task>('_day_$date');
-  }
 }
 
-/// Simple date formatting helper.
 extension DateFormatHelper on DateTime {
   String formatYmd() {
     return '$year${_twoDigits(month)}$_twoDigits(day)';

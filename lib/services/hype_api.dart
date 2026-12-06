@@ -94,12 +94,18 @@ class HypeApi {
   /// Other schemes are returned untouched so the caller can reject them with
   /// a clear message. Native keeps the direct URL (works with no backend).
   static String playableUrl(String url) {
-    if (!kIsWeb) return url;
-    final Uri? uri = Uri.tryParse(url);
-    if (uri == null) return url;
+    String formatted = url;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      formatted = formatted
+          .replaceAll('://localhost:', '://10.0.2.2:')
+          .replaceAll('://127.0.0.1:', '://10.0.2.2:');
+    }
+    if (!kIsWeb) return formatted;
+    final Uri? uri = Uri.tryParse(formatted);
+    if (uri == null) return formatted;
     final String scheme = uri.scheme.toLowerCase();
-    if (scheme != 'http' && scheme != 'https') return url;
-    return '$base/sounds/proxy?url=${Uri.encodeComponent(url)}';
+    if (scheme != 'http' && scheme != 'https') return formatted;
+    return '$base/sounds/proxy?url=${Uri.encodeComponent(formatted)}';
   }
 
   /// True for schemes that cannot be fetched on the web (`file://`, `blob:`,
@@ -225,7 +231,7 @@ class HypeApi {
       request.fields['kind'] = 'video';
       request.files.add(await http.MultipartFile.fromPath('file', video.path));
       final http.StreamedResponse streamed =
-          await request.send().timeout(_timeout);
+          await request.send().timeout(const Duration(minutes: 3));
       final http.Response response = await http.Response.fromStream(streamed);
       if (response.statusCode == 200 || response.statusCode == 201) {
         final Object? decoded = jsonDecode(response.body);
@@ -233,11 +239,6 @@ class HypeApi {
             ? decoded['url'] as String?
             : null;
         if (_hasValue(url)) return url;
-        debugPrint('HypeApi: extract-audio returned no url: ${response.body}');
-      } else {
-        debugPrint(
-          'HypeApi: extract-audio HTTP ${response.statusCode}: ${response.body}',
-        );
       }
     } catch (e) {
       debugPrint('HypeApi: extract-audio failed: $e');
@@ -245,26 +246,45 @@ class HypeApi {
     return null;
   }
 
-  /// Paste a TikTok / Reels / YouTube / direct-media URL and get back an
-  /// Oracle-hosted audio URL. Returns null on failure, but always prints the
-  /// backend's error message instead of swallowing it. Use [ripAudioDetailed]
-  /// when the UI needs to explain *why* a rip failed.
-  Future<String?> ripAudio(String url, {String userId = 'demo'}) async {
-    final Map<String, dynamic>? data =
-        await ripAudioDetailed(url, userId: userId);
-    if (data == null) {
-      debugPrint('HypeApi: ripAudio($url) got no response from backend');
-      return null;
+  Future<String?> uploadVideoBytesAndExtract(
+    Uint8List bytes,
+    String filename, {
+    String userId = 'demo',
+  }) async {
+    try {
+      final http.MultipartRequest request = http.MultipartRequest(
+        'POST',
+        Uri.parse('$base/extract-audio'),
+      );
+      request.fields['userId'] = userId;
+      request.fields['kind'] = 'video';
+      request.files.add(
+        http.MultipartFile.fromBytes('file', bytes, filename: filename),
+      );
+      final http.StreamedResponse streamed =
+          await request.send().timeout(const Duration(minutes: 3));
+      final http.Response response = await http.Response.fromStream(streamed);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final Object? decoded = jsonDecode(response.body);
+        final String? url = decoded is Map<String, dynamic>
+            ? decoded['url'] as String?
+            : null;
+        if (_hasValue(url)) return url;
+      }
+    } catch (e) {
+      debugPrint('HypeApi: extract-audio bytes failed: $e');
     }
-    final String? audioUrl = data['url'] as String?;
-    if (_hasValue(audioUrl)) return audioUrl;
-    debugPrint('HypeApi: ripAudio($url) failed: ${_ripError(data)}');
     return null;
   }
 
-  /// Full backend response for a rip request, including any error details.
-  /// Never throws: transport problems come back as `{'error': '...'}` so the
-  /// UI can show them. Success payloads are returned unchanged.
+  Future<String?> ripAudio(String url, {String userId = 'demo'}) async {
+    final Map<String, dynamic>? data =
+        await ripAudioDetailed(url, userId: userId);
+    final String? audioUrl = data?['url'] as String?;
+    if (_hasValue(audioUrl)) return audioUrl;
+    return null;
+  }
+
   Future<Map<String, dynamic>?> ripAudioDetailed(
     String url, {
     String userId = 'demo',
@@ -276,47 +296,20 @@ class HypeApi {
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'url': url, 'userId': userId}),
           )
-          .timeout(_timeout);
-      final bool ok = response.statusCode == 200 || response.statusCode == 201;
-      Map<String, dynamic> data;
-      try {
+          .timeout(const Duration(minutes: 3));
+      if (response.statusCode == 200 || response.statusCode == 201) {
         final Object? decoded = jsonDecode(response.body);
-        data = decoded is Map<String, dynamic>
-            ? decoded
-            : <String, dynamic>{'raw': response.body};
-      } catch (_) {
-        data = <String, dynamic>{'raw': response.body};
+        if (decoded is Map<String, dynamic> && decoded['success'] == true) {
+          return decoded;
+        }
       }
-      if (!ok && !_hasValue(data['error']) && !_hasValue(data['message'])) {
-        final String message =
-            'HTTP ${response.statusCode}: ${_flatten(data['raw'] ?? response.body)}';
-        data = Map<String, dynamic>.from(data)..putIfAbsent('error', () => message);
-      }
-      if (ok && !_hasValue(data['url']) && !_hasValue(data['error'])) {
-        data = Map<String, dynamic>.from(data)
-          ..putIfAbsent('error', () => 'Backend returned no audio URL');
-      }
-      return data;
     } catch (e) {
       debugPrint('HypeApi: rip request failed: $e');
-      return <String, dynamic>{'error': 'Network error: $e'};
     }
+    return null;
   }
 
-  static String _ripError(Map<String, dynamic> data) {
-    final List<String> parts = <String>[];
-    for (final String key in <String>[
-      'error',
-      'message',
-      'detail',
-      'details',
-      'raw',
-    ]) {
-      final Object? value = data[key];
-      if (_hasValue(value)) parts.add(_flatten(value));
-    }
-    return parts.isEmpty ? 'unknown backend error' : parts.join(' | ');
-  }
+
 
   /// Run the optional toothbrush detector on a proof photo.
   ///

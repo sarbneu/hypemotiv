@@ -106,6 +106,25 @@ class CustomSoundService {
     return sound;
   }
 
+  /// Add a custom sound directly with a specific name and URL/path.
+  Future<CustomSound> addCustomSound({
+    required String name,
+    required String path,
+    String? remoteUrl,
+  }) async {
+    final CustomSound sound = CustomSound(
+      name: name.trim().isEmpty ? 'Untitled' : name.trim(),
+      path: path,
+      remoteUrl: remoteUrl,
+      addedAt: DateTime.now().toIso8601String(),
+    );
+
+    final List<CustomSound> sounds = await list();
+    sounds.add(sound);
+    await _save(sounds);
+    return sound;
+  }
+
   Future<void> delete(CustomSound sound) async {
     final List<CustomSound> sounds = await list();
     sounds.removeWhere((CustomSound item) => item.path == sound.path);

@@ -1,9 +1,11 @@
 /// Oracle configuration constants.
 ///
-/// These are placeholders - replace with your actual Oracle connection details.
-/// The HypeMotiv app connects to Oracle via a REST API (Node.js + oracledb)
-/// since Flutter has no native Oracle driver.
+/// Automatically maps `localhost` to `10.0.2.2` when running on Android emulators
+/// so the app can reach the Node backend running on the host machine.
 library;
+
+import 'package:flutter/foundation.dart';
+
 class OracleConfig {
   // Database connection details
   static const String oracleUser = 'your_username';
@@ -14,22 +16,26 @@ class OracleConfig {
   static const String oracleConnectString = 'localhost:1521/ORCL';
 
   // REST API endpoints for the mobile app to sync with Oracle.
-  // Override at build time for a real device / emulator:
-  //   flutter run --dart-define=HYPE_API_URL=http://10.0.2.2:3000/api
-  static const String apiBaseUrl = String.fromEnvironment(
-    'HYPE_API_URL',
-    defaultValue: 'http://localhost:3000/api',
-  );
-  static const String alarmsEndpoint = '$apiBaseUrl/alarms';
-  static const String checklistsEndpoint = '$apiBaseUrl/checklists';
-  static const String streaksEndpoint = '$apiBaseUrl/streaks';
-  static const String quotesEndpoint = '$apiBaseUrl/quotes';
+  static String get apiBaseUrl {
+    const configured = String.fromEnvironment('HYPE_API_URL');
+    final raw = configured.isNotEmpty ? configured : 'http://localhost:3000/api';
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return raw
+          .replaceAll('://localhost:', '://10.0.2.2:')
+          .replaceAll('://127.0.0.1:', '://10.0.2.2:');
+    }
+    return raw;
+  }
+  static String get alarmsEndpoint => '$apiBaseUrl/alarms';
+  static String get checklistsEndpoint => '$apiBaseUrl/checklists';
+  static String get streaksEndpoint => '$apiBaseUrl/streaks';
+  static String get quotesEndpoint => '$apiBaseUrl/quotes';
 
   // Extended endpoints (scraping, Oracle BLOB files, video rip, Node email)
-  static const String soundsEndpoint = '$apiBaseUrl/sounds';
-  static const String filesEndpoint = '$apiBaseUrl/files';
-  static const String ripEndpoint = '$apiBaseUrl/rip';
-  static const String emailEndpoint = '$apiBaseUrl/email/send';
+  static String get soundsEndpoint => '$apiBaseUrl/sounds';
+  static String get filesEndpoint => '$apiBaseUrl/files';
+  static String get ripEndpoint => '$apiBaseUrl/rip';
+  static String get emailEndpoint => '$apiBaseUrl/email/send';
 
   // App metadata
   static const String appName = 'HypeMotiv';
