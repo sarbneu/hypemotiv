@@ -303,6 +303,13 @@ class _SoundLabScreenState extends State<SoundLabScreen> {
     _toast('"$title" assigned as your default alarm sound!');
   }
 
+  Future<void> _useCustomSoundAsAlarm(CustomSound sound) async {
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kSavedAlarmKey, sound.path);
+    await prefs.setString('${_kSavedAlarmKey}_name', sound.name);
+    _toast('"${sound.name}" assigned as your active alarm sound!');
+  }
+
   Future<void> _speak(String text) async {
     if (text.trim().isEmpty) {
       _toast('Write a message first');
@@ -644,11 +651,17 @@ class _SoundLabScreenState extends State<SoundLabScreen> {
                               onPressed: () => AudioService().play(sound.path),
                             ),
                             IconButton(
+                              tooltip: 'Use as alarm',
+                              icon: const Icon(Icons.alarm_add, color: Color(0xFF0F766E)),
+                              onPressed: () => _useCustomSoundAsAlarm(sound),
+                            ),
+                            IconButton(
                               tooltip: 'Delete',
-                              icon: const Icon(Icons.delete_outline),
+                              icon: const Icon(Icons.delete_outline, color: Color(0xFFD92D20)),
                               onPressed: () async {
                                 await CustomSoundService().delete(sound);
                                 await _loadCustom();
+                                _toast('"${sound.name}" deleted');
                               },
                             ),
                           ],

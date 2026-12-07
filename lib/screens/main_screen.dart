@@ -1,19 +1,15 @@
-/// Main dashboard shell with eight navigation tabs.
-///
-/// Screens are built lazily — only the active tab is constructed. This
-/// prevents a single screen's service initialization (e.g. Hive box access)
-/// from crashing the entire app at startup.
+/// Main dashboard shell with navigation tabs.
 library;
 
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hypemotiv/screens/alarm_active_screen.dart';
-import 'package:hypemotiv/screens/alarm_screen.dart';
 import 'package:hypemotiv/screens/arena_screen.dart';
 import 'package:hypemotiv/screens/sleep_matrix_screen.dart';
-import 'package:hypemotiv/screens/sleep_screen.dart';
-import 'package:hypemotiv/screens/sleep_tracking_screen.dart';
 import 'package:hypemotiv/screens/more_screen.dart';
 import 'package:hypemotiv/screens/sound_lab_screen.dart';
+import 'package:hypemotiv/services/alarm_active_state.dart';
+import 'package:hypemotiv/services/alarm_service.dart';
 import 'package:hypemotiv/widgets/cyber_theme.dart';
 
 class MainScreen extends StatefulWidget {
@@ -25,6 +21,44 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int _currentIndex = 0;
+  Timer? _alarmCheckTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    AlarmActiveState.isRinging.addListener(_onRingingChanged);
+    _alarmCheckTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
+      final now = DateTime.now();
+      try {
+        final alarms = AlarmService().getEnabledAlarms();
+        for (final alarm in alarms) {
+          if (alarm.scheduledTime.hour == now.hour &&
+              alarm.scheduledTime.minute == now.minute) {
+            AlarmActiveState.isRinging.value = true;
+            if (_currentIndex != 2) {
+              setState(() => _currentIndex = 2);
+            }
+            break;
+          }
+        }
+      } catch (_) {}
+    });
+  }
+
+  void _onRingingChanged() {
+    if (AlarmActiveState.isRinging.value && mounted) {
+      if (_currentIndex != 2) {
+        setState(() => _currentIndex = 2);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    AlarmActiveState.isRinging.removeListener(_onRingingChanged);
+    _alarmCheckTimer?.cancel();
+    super.dispose();
+  }
 
   Widget _buildScreen(int index) {
     switch (index) {
@@ -37,12 +71,6 @@ class _MainScreenState extends State<MainScreen> {
       case 3:
         return const SleepMatrixScreen();
       case 4:
-        return const SleepTrackingScreen();
-      case 5:
-        return const AlarmScreen();
-      case 6:
-        return const SleepScreen();
-      case 7:
         return const MoreScreen();
       default:
         return const ArenaScreen();
@@ -86,20 +114,8 @@ class _MainScreenState extends State<MainScreen> {
             label: 'MISSIONS',
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.bar_chart),
-            label: 'STATS',
-          ),
-          BottomNavigationBarItem(
             icon: Icon(Icons.bedtime_outlined),
             label: 'SLEEP',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.access_alarm),
-            label: 'ALARM',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.analytics),
-            label: 'SLEEP ANLY',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.more_horiz),

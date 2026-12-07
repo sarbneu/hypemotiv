@@ -43,6 +43,41 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
     }
   }
 
+  Future<void> _addNewTask() async {
+    final titleController = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Add New Task'),
+        content: TextField(
+          controller: titleController,
+          decoration: const InputDecoration(labelText: 'Task title'),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, titleController.text.trim()),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+
+    if (result != null && result.isNotEmpty) {
+      final newTask = Task(
+        id: 'task_${DateTime.now().millisecondsSinceEpoch}',
+        title: result,
+        emoji: '📌',
+      );
+      await _checklistService.addTask(newTask);
+      await _loadTasks();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -52,6 +87,11 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _buildChecklist(),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _addNewTask,
+        tooltip: 'Add new task',
+        child: const Icon(Icons.add),
+      ),
     );
   }
 

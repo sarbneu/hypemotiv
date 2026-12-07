@@ -104,8 +104,8 @@ class _SleepTrackingSectionState extends State<SleepTrackingSection> {
   }
 
   Future<void> _logPastNight() async {
-    final bedController = TextEditingController(text: '22:30');
-    final wakeController = TextEditingController(text: '06:30');
+    final bedController = TextEditingController(text: '10:30 PM');
+    final wakeController = TextEditingController(text: '06:30 AM');
     final saved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -122,9 +122,7 @@ class _SleepTrackingSectionState extends State<SleepTrackingSection> {
                   initialTime: const TimeOfDay(hour: 22, minute: 30),
                 );
                 if (picked != null) {
-                  final hh = picked.hour.toString().padLeft(2, '0');
-                  final mm = picked.minute.toString().padLeft(2, '0');
-                  bedController.text = '$hh:$mm';
+                  bedController.text = _formatTimeOfDay(picked);
                 }
               },
               decoration: const InputDecoration(
@@ -143,9 +141,7 @@ class _SleepTrackingSectionState extends State<SleepTrackingSection> {
                   initialTime: const TimeOfDay(hour: 6, minute: 30),
                 );
                 if (picked != null) {
-                  final hh = picked.hour.toString().padLeft(2, '0');
-                  final mm = picked.minute.toString().padLeft(2, '0');
-                  wakeController.text = '$hh:$mm';
+                  wakeController.text = _formatTimeOfDay(picked);
                 }
               },
               decoration: const InputDecoration(
@@ -185,7 +181,31 @@ class _SleepTrackingSectionState extends State<SleepTrackingSection> {
     await _reload();
   }
 
+  String _formatTimeOfDay(TimeOfDay t) {
+    final int hour12 = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+    final String period = t.period == DayPeriod.am ? 'AM' : 'PM';
+    final String hh = hour12.toString().padLeft(2, '0');
+    final String mm = t.minute.toString().padLeft(2, '0');
+    return '$hh:$mm $period';
+  }
+
   TimeOfDay? _parseTime(String value) {
+    final RegExpMatch? match = RegExp(
+      r'^(\d{1,2}):(\d{2})\s*(AM|PM)$',
+      caseSensitive: false,
+    ).firstMatch(value.trim());
+    if (match != null) {
+      int hour = int.tryParse(match.group(1) ?? '') ?? -1;
+      final int minute = int.tryParse(match.group(2) ?? '') ?? -1;
+      final bool pm = (match.group(3) ?? '').toUpperCase() == 'PM';
+      if (hour < 1 || hour > 12 || minute < 0 || minute > 59) return null;
+      if (hour == 12) {
+        hour = pm ? 12 : 0;
+      } else if (pm) {
+        hour += 12;
+      }
+      return TimeOfDay(hour: hour, minute: minute);
+    }
     final parts = value.trim().split(':');
     if (parts.length != 2) return null;
     final hour = int.tryParse(parts[0]);
