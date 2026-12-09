@@ -44,6 +44,7 @@ class _Protocol {
     this.enabled = true,
     this.soundName = 'Bruh',
     this.voice = 'Calm',
+    this.id,
   });
 
   final String time;
@@ -52,6 +53,7 @@ class _Protocol {
   final bool enabled;
   final String soundName;
   final String voice;
+  final String? id;
 
   _Protocol copyWith({bool? enabled}) {
     return _Protocol(
@@ -61,6 +63,7 @@ class _Protocol {
       enabled: enabled ?? this.enabled,
       soundName: soundName,
       voice: voice,
+      id: id,
     );
   }
 }
@@ -69,7 +72,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
   static const String _fallbackSoundUrl =
       'https://www.myinstants.com/media/sounds/bruh-sound-effect_WstdzdM.mp3';
 
-  final List<_Protocol> _protocols = <_Protocol>[
+  List<_Protocol> _protocols = <_Protocol>[
     const _Protocol(
       time: '05:45 AM',
       title: 'Morning workout',
@@ -100,6 +103,7 @@ class _ArenaScreenState extends State<ArenaScreen> {
     final fromHive = hiveAlarms.map((alarm) {
       final time = _formatTime(alarm.scheduledTime);
       return _Protocol(
+        id: alarm.id,
         time: time,
         title: alarm.title,
         subtitle: '',
@@ -130,8 +134,26 @@ class _ArenaScreenState extends State<ArenaScreen> {
           .toList();
     }
 
-    if (!mounted || restored.isEmpty) return;
-    setState(() => _protocols.addAll(restored));
+    if (!mounted) return;
+    setState(() {
+      _protocols.clear();
+      if (restored.isNotEmpty) {
+        _protocols.addAll(restored);
+      } else {
+        _protocols.addAll(const [
+          _Protocol(
+            time: '05:45 AM',
+            title: 'Morning workout',
+            subtitle: 'Cardio and strength',
+          ),
+          _Protocol(
+            time: '07:15 AM',
+            title: 'Focus time',
+            subtitle: 'Study session',
+          ),
+        ]);
+      }
+    });
   }
 
   /// Format a DateTime as "HH:MM AM".
@@ -193,16 +215,13 @@ class _ArenaScreenState extends State<ArenaScreen> {
     // Persist to Hive (AlarmService) — single source of truth.
     final DateTime? scheduled = _parseClock(created.time);
     if (scheduled != null) {
-      final soundOption = kAlarmSounds.firstWhere(
-        (o) => o['name'] == created.soundName,
-        orElse: () => kAlarmSounds.first,
-      );
+      final String audioUrl = await _resolveAudioUrl(created.soundName);
       await AlarmService().saveAlarm(
         Alarm(
           id: 'alarm_${created.time}_${created.title}',
           title: created.title,
           scheduledTime: scheduled,
-          audioUrl: soundOption['url']!,
+          audioUrl: audioUrl,
           enabled: created.enabled,
           createdAt: DateTime.now(),
         ),
@@ -236,15 +255,150 @@ class _ArenaScreenState extends State<ArenaScreen> {
     );
   }
 
+  Future<String> _resolveAudioUrl(String soundName) async {
+    String audioUrl = _fallbackSoundUrl;
+    final defaultSound = kAlarmSounds.firstWhere(
+      (o) => o['name'] == soundName,
+      orElse: () => kAlarmSounds.first,
+    );
+    audioUrl = defaultSound['url']!;
+
+    try {
+      final List<CustomSound> custom = await CustomSoundService().list();
+      final customMatch = custom.firstWhere(
+        (c) => c.name == soundName,
+        orElse: () => CustomSound(name: '', path: audioUrl, addedAt: ''),
+      );
+      if (customMatch.path.isNotEmpty) {
+        audioUrl = customMatch.path;
+      }
+    } catch (_) {}
+    return audioUrl;
+  }
+
+  Future<void> _editProtocol(_Protocol protocol) async {
+    final _Protocol? edited = await showDialog<_Protocol>(
+      context: context,
+      builder: (BuildContext dialogContext) => _ProtocolDialog(
+        initialTime: protocol.time,
+        initialTitle: protocol.title,
+        initialSubtitle: protocol.subtitle,
+      ),
+    );
+    if (edited == null || !mounted) return;
+
+    final int index = _protocols.indexOf(protocol);
+    if (index >= 0) {
+      setState(() {
+        _protocols[index] = edited.copyWith();
+      });
+
+      final DateTime? newScheduled = _parseClock(edited.time);
+      if (newScheduled != null) {
+        DateTime targetWhen = newScheduled;
+        if (newScheduled.isBefore(DateTime.now())) {
+          targetWhen = newScheduled.add(const Duration(days: 1));
+        }
+        await NotificationService().scheduleAlarm(
+          when: targetWhen,
+          title: edited.title,
+          body: edited.subtitle.isEmpty ? 'Time to wake up' : edited.subtitle,
+        );
+
+        final String audioUrl = await _resolveAudioUrl(edited.soundName);
+
+        try {
+          if (protocol.id != null && protocol.id!.isNotEmpty) {
+            final existing = AlarmService().getAlarmById(protocol.id!);
+            if (existing != null) {
+              await AlarmService().updateAlarm(
+                Alarm(
+                  id: existing.id,
+                  title: edited.title,
+                  scheduledTime: targetWhen,
+                  audioUrl: audioUrl,
+                  enabled: edited.enabled,
+                  createdAt: existing.createdAt,
+                ),
+              );
+            } else {
+              await AlarmService().saveAlarm(
+                Alarm(
+                  id: protocol.id!,
+                  title: edited.title,
+                  scheduledTime: targetWhen,
+                  audioUrl: audioUrl,
+                  enabled: edited.enabled,
+                  createdAt: DateTime.now(),
+                ),
+              );
+            }
+          } else {
+            final String alarmId = 'alarm_${DateTime.now().millisecondsSinceEpoch}';
+            await AlarmService().saveAlarm(
+              Alarm(
+                id: alarmId,
+                title: edited.title,
+                scheduledTime: targetWhen,
+                audioUrl: audioUrl,
+                enabled: edited.enabled,
+                createdAt: DateTime.now(),
+              ),
+            );
+          }
+        } catch (_) {}
+      }
+      _toast('Alarm updated and scheduled!');
+    }
+  }
+
+  Future<void> _deleteProtocol(_Protocol protocol) async {
+    setState(() {
+      _protocols.remove(protocol);
+    });
+    try {
+      if (protocol.id != null && protocol.id!.isNotEmpty) {
+        await AlarmService().deleteAlarm(protocol.id!);
+      } else {
+        final hiveAlarms = AlarmService().getAllAlarms();
+        final match = hiveAlarms.firstWhere(
+          (a) => a.title == protocol.title,
+        );
+        await AlarmService().deleteAlarm(match.id);
+      }
+    } catch (_) {}
+    _toast('Alarm deleted');
+  }
+
   DateTime? _parseClock(String text) {
+    final cleanText = text.trim();
     final RegExpMatch? match = RegExp(
       r'^(\d{1,2}):(\d{2})\s*(AM|PM)$',
       caseSensitive: false,
-    ).firstMatch(text.trim());
-    if (match == null) return null;
-    int hour = int.tryParse(match.group(1) ?? '') ?? -1;
-    final int minute = int.tryParse(match.group(2) ?? '') ?? -1;
-    final bool pm = (match.group(3) ?? '').toUpperCase() == 'PM';
+    ).firstMatch(cleanText);
+    
+    int hour = 6;
+    int minute = 0;
+    bool pm = false;
+
+    if (match != null) {
+      hour = int.tryParse(match.group(1) ?? '') ?? 6;
+      minute = int.tryParse(match.group(2) ?? '') ?? 0;
+      pm = (match.group(3) ?? '').toUpperCase() == 'PM';
+    } else {
+      final RegExpMatch? match24 = RegExp(
+        r'^(\d{1,2}):(\d{2})$',
+      ).firstMatch(cleanText);
+      if (match24 != null) {
+        hour = int.tryParse(match24.group(1) ?? '') ?? 6;
+        minute = int.tryParse(match24.group(2) ?? '') ?? 0;
+        if (hour >= 12) {
+          pm = true;
+          if (hour > 12) hour -= 12;
+        }
+      }
+    }
+
     if (hour < 1 || hour > 12 || minute < 0 || minute > 59) return null;
     if (hour == 12) hour = 0;
     if (pm) hour += 12;
@@ -462,6 +616,16 @@ class _ArenaScreenState extends State<ArenaScreen> {
                               ],
                             ),
                             const Spacer(),
+                            IconButton(
+                              tooltip: 'Edit',
+                              icon: const Icon(Icons.edit, size: 20, color: Color(0xFF3D5AFE)),
+                              onPressed: () => _editProtocol(protocol),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete',
+                              icon: const Icon(Icons.delete_outline, size: 20, color: Color(0xFFD92D20)),
+                              onPressed: () => _deleteProtocol(protocol),
+                            ),
                             Switch(
                               value: protocol.enabled,
                               activeThumbColor: CyberTheme.lime,
@@ -565,22 +729,20 @@ class _BentoCard extends StatelessWidget {
 }
 
 class _ProtocolDialog extends StatefulWidget {
-  const _ProtocolDialog();
+  const _ProtocolDialog({this.initialTime, this.initialTitle, this.initialSubtitle});
+
+  final String? initialTime;
+  final String? initialTitle;
+  final String? initialSubtitle;
 
   @override
   State<_ProtocolDialog> createState() => _ProtocolDialogState();
 }
 
 class _ProtocolDialogState extends State<_ProtocolDialog> {
-  final TextEditingController _timeController = TextEditingController(
-    text: '06:00 AM',
-  );
-  final TextEditingController _titleController = TextEditingController(
-    text: 'New alarm',
-  );
-  final TextEditingController _subtitleController = TextEditingController(
-    text: 'Morning routine',
-  );
+  late final TextEditingController _timeController;
+  late final TextEditingController _titleController;
+  late final TextEditingController _subtitleController;
   int _soundIndex = 0;
   int _voiceIndex = 0;
   List<Map<String, String>> _soundOptions =
@@ -589,6 +751,15 @@ class _ProtocolDialogState extends State<_ProtocolDialog> {
   @override
   void initState() {
     super.initState();
+    _timeController = TextEditingController(
+      text: widget.initialTime ?? '06:00 AM',
+    );
+    _titleController = TextEditingController(
+      text: widget.initialTitle ?? 'New alarm',
+    );
+    _subtitleController = TextEditingController(
+      text: widget.initialSubtitle ?? 'Morning routine',
+    );
     _loadCustomOptions();
   }
 

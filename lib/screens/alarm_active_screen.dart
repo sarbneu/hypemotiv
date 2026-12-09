@@ -16,7 +16,9 @@ import 'package:hypemotiv/services/task_selection_service.dart';
 import 'package:hypemotiv/utils/task_catalog.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:hypemotiv/widgets/cyber_theme.dart';
+import 'package:hypemotiv/services/alarm_active_state.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AlarmActiveScreen extends StatefulWidget {
   const AlarmActiveScreen({super.key});
@@ -48,11 +50,14 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
 
 
 
+  static const String _proofStepKey = 'hype_proof_step';
+
   @override
   void initState() {
     super.initState();
-    // Automatically play alarm sound on loop when active alarm screen opens
-    AudioService().playLocalTest(loop: true);
+    AlarmActiveState.isRinging.value = true;
+    _playAlarmSound();
+    _proofStep = 0;
 
     TaskSelectionService().selected().then((List<String> ids) {
       if (mounted) setState(() => _requiredTasks = ids);
@@ -67,6 +72,18 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
       }
       setState(() => _now = _now.add(const Duration(seconds: 1)));
     });
+  }
+
+  Future<void> _playAlarmSound() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String? savedUrl = prefs.getString('hype_saved_alarm_sound');
+      if (savedUrl != null && savedUrl.trim().isNotEmpty) {
+        await AudioService().play(savedUrl, loop: true);
+        return;
+      }
+    } catch (_) {}
+    await AudioService().playLocalTest(loop: true);
   }
 
   @override
@@ -116,8 +133,14 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
 
   Future<void> _disarmNow(String message) async {
     setState(() => _disarmed = true);
+    AlarmActiveState.isRinging.value = false;
     await AudioService().stop();
     _toast(message);
+    try {
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+    } catch (_) {}
   }
 
   Future<void> _confirmProof() async {
@@ -126,7 +149,7 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
       return;
     }
     if (!_requirePhoto) {
-      await _disarmNow('Tasks complete · Alarm stopped');
+      _toast('Photo check-in is not required.');
       return;
     }
     final String target = _proofStep == 0 ? 'sink' : 'toothbrush';
@@ -223,6 +246,23 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
       context: context,
       builder: (BuildContext context) => _ExerciseDialog(label: label, reps: reps),
     );
+  }
+
+  Future<void> _snoozeManualJumpingJacks() async {
+    if (_requireMaths && !_mathSolved) {
+      _toast('Solve the maths task first before attempting jumping jacks!');
+      return;
+    }
+    final Map<String, Object> exercise = _pickExercise();
+    final String label = (exercise['label'] as String?) ?? 'jumping jacks';
+    final int target = (exercise['reps'] as int?) ?? 20;
+
+    final bool? manual = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => _ExerciseDialog(label: label, reps: target, forceManual: true),
+    );
+    if (manual != true || !mounted) return;
+    await _snooze(<String, Object>{'label': label, 'reps': target}, duration: const Duration(minutes: 5));
   }
 
   Map<String, Object> _pickExercise() {
@@ -466,7 +506,6 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
                       ),
                     ),
                   ),
-                  ],
                   const SizedBox(height: 18),
                   _disarmed
                       ? CyberCard(
@@ -498,6 +537,7 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
                           icon: Icons.camera_alt,
                           onPressed: _confirmProof,
                         ),
+                  ],
                   const SizedBox(height: 12),
                   Text(
                     _pickExercise().isEmpty
@@ -512,21 +552,17 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
                   const SizedBox(height: 8),
                   NeonButton(
                     label: 'Snooze with 20 jumping jacks',
-                    primary: false,
+                    primary: true,
                     icon: Icons.fitness_center,
                     onPressed: _snoozeWithExercise,
                   ),
-                  const SizedBox(height: 22),
-                  const SectionLabel(
-                    'Today\'s priorities',
-                    trailing: '2 tasks',
-                  ),
-                  const SizedBox(height: 10),
-                  const _PriorityItem(
-                    text: 'Drink a glass of water',
-                  ),
                   const SizedBox(height: 8),
-                  const _PriorityItem(text: 'Morning workout'),
+                  NeonButton(
+                    label: 'Manual Snooze (Tap 20x to count reps)',
+                    primary: false,
+                    icon: Icons.touch_app,
+                    onPressed: _snoozeManualJumpingJacks,
+                  ),
                 ],
               ),
             ),
@@ -538,41 +574,13 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
   }
 }
 
-class _PriorityItem extends StatelessWidget {
-  const _PriorityItem({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return CyberCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        children: <Widget>[
-          const Icon(Icons.radio_button_unchecked,
-              color: Color(0xFF0F766E), size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                color: Color(0xFF1F2933),
-                fontSize: 14,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 
 class _ExerciseDialog extends StatefulWidget {
-  const _ExerciseDialog({required this.label, required this.reps});
+  const _ExerciseDialog({required this.label, required this.reps, this.forceManual = false});
 
   final String label;
   final int reps;
+  final bool forceManual;
 
   @override
   State<_ExerciseDialog> createState() => _ExerciseDialogState();
@@ -583,14 +591,17 @@ class _ExerciseDialogState extends State<_ExerciseDialog> {
   int _reps = 0;
   double _previous = 0;
   DateTime _lastPeak = DateTime.fromMillisecondsSinceEpoch(0);
-  bool _manual = false;
+  late bool _manual;
 
   static const double _threshold = 13.0;
 
   @override
   void initState() {
     super.initState();
-    _startSensors();
+    _manual = widget.forceManual;
+    if (!_manual) {
+      _startSensors();
+    }
   }
 
   void _startSensors() {

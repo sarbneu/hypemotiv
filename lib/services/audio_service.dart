@@ -93,43 +93,42 @@ class AudioService {
         final String cleanAsset = source.replaceFirst(RegExp(r'^assets/'), '');
         await _player.play(AssetSource(cleanAsset));
       } else {
-        // Remote HTTP/HTTPS URL (e.g. MyInstants MP3)
+        // Remote HTTP/HTTPS URL (e.g. MyInstants MP3 or Backend file streaming)
         bool playedSuccessfully = false;
 
-        // Step 1: Fetch audio bytes directly with user-agent headers.
-        // This solves cross-origin, user-agent, and redirect issues across Android/iOS/Web/macOS.
+        // Step 1: Attempt native URL streaming first (fastest and most reliable for streaming URLs)
         try {
           final String targetUrl = kIsWeb ? HypeApi.playableUrl(source) : source;
-          final response = await http
-              .get(
-                Uri.parse(targetUrl),
-                headers: const {
-                  'User-Agent':
-                      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                  'Accept': 'audio/mpeg,audio/*;q=0.9,*/*;q=0.8',
-                },
-              )
-              .timeout(_fetchTimeout);
-
-          if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
-            await _player.play(BytesSource(response.bodyBytes));
-            playedSuccessfully = true;
-          }
-        } catch (byteErr) {
-          debugPrint('AudioService: byte download failed for $source ($byteErr)');
+          await _player.play(UrlSource(targetUrl));
+          playedSuccessfully = true;
+        } catch (urlErr) {
+          debugPrint('AudioService: UrlSource failed for $source ($urlErr)');
         }
 
-        // Step 2: If direct byte streaming failed, attempt native URL streaming
+        // Step 2: If native URL streaming failed, attempt direct byte streaming
         if (!playedSuccessfully) {
           try {
-            await _player.play(UrlSource(source));
-            playedSuccessfully = true;
-          } catch (urlErr) {
-            debugPrint('AudioService: UrlSource failed for $source ($urlErr)');
+            final String targetUrl = kIsWeb ? HypeApi.playableUrl(source) : source;
+            final response = await http
+                .get(
+                  Uri.parse(targetUrl),
+                  headers: const {
+                    'User-Agent':
+                        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                    'Accept': 'audio/mpeg,audio/*;q=0.9,*/*;q=0.8',
+                  },
+                )
+                .timeout(_fetchTimeout);
+
+            if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+              await _player.play(BytesSource(response.bodyBytes));
+              playedSuccessfully = true;
+            }
+          } catch (byteErr) {
+            debugPrint('AudioService: byte download failed for $source ($byteErr)');
           }
         }
 
-        // Step 3: If both byte fetch and UrlSource failed, throw to trigger asset fallback
         if (!playedSuccessfully) {
           throw StateError('Failed to play remote URL "$source"');
         }

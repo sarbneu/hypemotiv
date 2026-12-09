@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Dark Background -->
+    <rect id="bg" width="512" height="512" fill="#040704" />
+
+    <!-- Green Neon Glow Filters -->
+    <filter id="neonGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3" result="blur1" />
+      <feGaussianBlur stdDeviation="7" result="blur2" />
+      <feGaussianBlur stdDeviation="15" result="blur3" />
+      <feGaussianBlur stdDeviation="28" result="blur4" />
+      <feMerge>
+        <feMergeNode in="blur4" />
+        <feMergeNode in="blur3" />
+        <feMergeNode in="blur2" />
+        <feMergeNode in="blur1" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Solid Black Background -->
+  <use href="#bg" />
+
+  <!-- Subtle Green Background Radial Aura -->
+  <circle cx="256" cy="256" r="200" fill="#22C55E" opacity="0.08" filter="url(#neonGlow)" />
+
+  <g filter="url(#neonGlow)">
+    <!-- Central Lightning + Wing + Pulse Symbol -->
+    <!-- Lightning Bolt Body -->
+    <path d="M248 135 L215 225 L245 225 L218 325 L288 215 L255 215 Z"
+          fill="none" stroke="#4DE94C" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" />
+
+    <!-- Heartbeat Pulse Line Across Lightning -->
+    <path d="M205 245 L228 245 L238 220 L248 270 L258 245 L282 245"
+          fill="none" stroke="#4DE94C" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" />
+
+    <!-- Wing Feathers on Right -->
+    <path d="M272 230 C308 215 332 175 342 135 C318 165 292 185 268 200"
+          fill="none" stroke="#4DE94C" stroke-width="10" stroke-linecap="round" />
+    <path d="M274 245 C310 235 330 205 338 170 C316 195 294 213 270 225"
+          fill="none" stroke="#4DE94C" stroke-width="9" stroke-linecap="round" />
+    <path d="M272 260 C305 255 322 230 328 200 C310 220 290 235 268 245"
+          fill="none" stroke="#4DE94C" stroke-width="8" stroke-linecap="round" />
+
+    <!-- Text: Hype-motiv -->
+    <text x="256" y="415"
+          font-family="'Comfortaa', 'Quicksand', 'Arial Rounded MT Bold', 'Arial', sans-serif"
+          font-size="62"
+          font-weight="bold"
+          text-anchor="middle"
+          fill="none"
+          stroke="#4DE94C"
+          stroke-width="6"
+          stroke-linejoin="round"
+          letter-spacing="1">
+      Hype-motiv
+    </text>
+  </g>
+</svg>
