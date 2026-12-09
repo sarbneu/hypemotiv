@@ -46,7 +46,7 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
   DateTime _now = DateTime.now();
 
   bool get _requireMaths => _requiredTasks.contains('maths');
-  bool get _requirePhoto => _requiredTasks.contains('photo');
+  bool get _requirePhoto => true;
 
 
 

@@ -283,6 +283,9 @@ class _ArenaScreenState extends State<ArenaScreen> {
         initialTime: protocol.time,
         initialTitle: protocol.title,
         initialSubtitle: protocol.subtitle,
+        initialSoundName: protocol.soundName,
+        initialVoice: protocol.voice,
+        initialId: protocol.id,
       ),
     );
     if (edited == null || !mounted) return;
@@ -306,46 +309,20 @@ class _ArenaScreenState extends State<ArenaScreen> {
         );
 
         final String audioUrl = await _resolveAudioUrl(edited.soundName);
+        final String alarmId = edited.id ?? protocol.id ?? 'alarm_${DateTime.now().millisecondsSinceEpoch}';
 
         try {
-          if (protocol.id != null && protocol.id!.isNotEmpty) {
-            final existing = AlarmService().getAlarmById(protocol.id!);
-            if (existing != null) {
-              await AlarmService().updateAlarm(
-                Alarm(
-                  id: existing.id,
-                  title: edited.title,
-                  scheduledTime: targetWhen,
-                  audioUrl: audioUrl,
-                  enabled: edited.enabled,
-                  createdAt: existing.createdAt,
-                ),
-              );
-            } else {
-              await AlarmService().saveAlarm(
-                Alarm(
-                  id: protocol.id!,
-                  title: edited.title,
-                  scheduledTime: targetWhen,
-                  audioUrl: audioUrl,
-                  enabled: edited.enabled,
-                  createdAt: DateTime.now(),
-                ),
-              );
-            }
-          } else {
-            final String alarmId = 'alarm_${DateTime.now().millisecondsSinceEpoch}';
-            await AlarmService().saveAlarm(
-              Alarm(
-                id: alarmId,
-                title: edited.title,
-                scheduledTime: targetWhen,
-                audioUrl: audioUrl,
-                enabled: edited.enabled,
-                createdAt: DateTime.now(),
-              ),
-            );
-          }
+          final existing = AlarmService().getAlarmById(alarmId);
+          await AlarmService().updateAlarm(
+            Alarm(
+              id: alarmId,
+              title: edited.title,
+              scheduledTime: targetWhen,
+              audioUrl: audioUrl,
+              enabled: edited.enabled,
+              createdAt: existing?.createdAt ?? DateTime.now(),
+            ),
+          );
         } catch (_) {}
       }
       _toast('Alarm updated and scheduled!');
@@ -729,11 +706,21 @@ class _BentoCard extends StatelessWidget {
 }
 
 class _ProtocolDialog extends StatefulWidget {
-  const _ProtocolDialog({this.initialTime, this.initialTitle, this.initialSubtitle});
+  const _ProtocolDialog({
+    this.initialTime,
+    this.initialTitle,
+    this.initialSubtitle,
+    this.initialSoundName,
+    this.initialVoice,
+    this.initialId,
+  });
 
   final String? initialTime;
   final String? initialTitle;
   final String? initialSubtitle;
+  final String? initialSoundName;
+  final String? initialVoice;
+  final String? initialId;
 
   @override
   State<_ProtocolDialog> createState() => _ProtocolDialogState();
@@ -760,6 +747,10 @@ class _ProtocolDialogState extends State<_ProtocolDialog> {
     _subtitleController = TextEditingController(
       text: widget.initialSubtitle ?? 'Morning routine',
     );
+    if (widget.initialVoice != null) {
+      final int vIdx = TTSService.characters.indexOf(widget.initialVoice!);
+      if (vIdx >= 0) _voiceIndex = vIdx;
+    }
     _loadCustomOptions();
   }
 
@@ -776,6 +767,12 @@ class _ProtocolDialogState extends State<_ProtocolDialog> {
           },
         ),
       ];
+      if (widget.initialSoundName != null) {
+        final int sIdx = _soundOptions.indexWhere(
+          (Map<String, String> option) => option['name'] == widget.initialSoundName,
+        );
+        if (sIdx >= 0) _soundIndex = sIdx;
+      }
     });
   }
 
@@ -925,6 +922,7 @@ class _ProtocolDialogState extends State<_ProtocolDialog> {
             if (title.isEmpty) return;
             Navigator.of(context).pop(
               _Protocol(
+                id: widget.initialId,
                 time: _timeController.text.trim().isEmpty
                     ? '06:00 AM'
                     : _timeController.text.trim(),
