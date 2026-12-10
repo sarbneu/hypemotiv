@@ -38,6 +38,11 @@ class ChecklistService {
     await todayBox.put(task.id, task);
   }
 
+  Future<void> deleteTask(String taskId) async {
+    final todayBox = await _getTodayBox();
+    await todayBox.delete(taskId);
+  }
+
   Future<List<Task>> getTodayTasks() async {
     await seedDailyChecklist();
     final todayBox = await _getTodayBox();

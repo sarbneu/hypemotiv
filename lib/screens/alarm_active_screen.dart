@@ -46,7 +46,7 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
   DateTime _now = DateTime.now();
 
   bool get _requireMaths => _requiredTasks.contains('maths');
-  bool get _requirePhoto => true;
+  bool get _requirePhoto => _requiredTasks.contains('photo');
 
 
 
@@ -55,7 +55,6 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
   @override
   void initState() {
     super.initState();
-    AlarmActiveState.isRinging.value = true;
     _playAlarmSound();
     _proofStep = 0;
 
@@ -135,12 +134,12 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
     setState(() => _disarmed = true);
     AlarmActiveState.isRinging.value = false;
     await AudioService().stop();
-    _toast(message);
     try {
       if (Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
+        Navigator.of(context).popUntil((route) => route.isFirst);
       }
     } catch (_) {}
+    _toast(message);
   }
 
   Future<void> _confirmProof() async {
@@ -207,38 +206,30 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
       _toast('Solve the maths task first');
       return;
     }
-    final Map<String, Object> exercise = _pickExercise();
-    if (exercise.isEmpty) {
-      await _snooze({}, duration: const Duration(minutes: 5));
-      return;
-    }
-    final String label = exercise['label']! as String;
-    final int target = exercise['reps']! as int;
-    if (label == 'jumping jacks') {
-      final int? counted = await Navigator.of(context).push<int>(
-        MaterialPageRoute<int>(
-          builder: (BuildContext context) => PoseExerciseScreen(
-            label: label,
-            targetReps: target,
-          ),
+    const String label = 'jumping jacks';
+    const int target = 20;
+
+    final int? counted = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(
+        builder: (BuildContext context) => const PoseExerciseScreen(
+          label: label,
+          targetReps: target,
         ),
-      );
-      if (!mounted) return;
-      if (counted == kPoseCameraUnavailable) {
-        // Camera unavailable: fall back to the existing manual dialog.
-        final bool? manual = await _showExerciseDialog(label: label, reps: target);
-        if (manual != true || !mounted) return;
-        await _snooze(<String, Object>{'label': label, 'reps': target}, duration: const Duration(minutes: 5));
-        return;
-      }
-      if (counted == null || counted <= 0) return;
-      await _snooze(<String, Object>{'label': label, 'reps': counted}, duration: const Duration(minutes: 5));
+      ),
+    );
+    if (!mounted) return;
+    if (counted == kPoseCameraUnavailable) {
+      // Camera unavailable: fall back to the existing manual dialog.
+      final bool? manual = await _showExerciseDialog(label: label, reps: target);
+      if (manual != true || !mounted) return;
+      await _snooze(<String, Object>{'label': label, 'reps': target}, duration: const Duration(minutes: 5));
       return;
     }
-    // Squats / push-ups keep the accelerometer detector + manual fallback.
-    final bool? accepted = await _showExerciseDialog(label: label, reps: target);
-    if (accepted != true || !mounted) return;
-    await _snooze(<String, Object>{'label': label, 'reps': target}, duration: const Duration(minutes: 5));
+    if (counted == null || counted < target) {
+      _toast('Complete all $target reps on camera first.');
+      return;
+    }
+    await _snooze(<String, Object>{'label': label, 'reps': counted}, duration: const Duration(minutes: 5));
   }
 
   Future<bool?> _showExerciseDialog({required String label, required int reps}) {
@@ -284,11 +275,17 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
     await NotificationService().scheduleAlarm(
       when: wake,
       title: 'Wake up',
-      body: 'Snooze is over. Get up.',
+      body: 'Snooze tasks completed. Get up later.',
       id: wake.millisecondsSinceEpoch ~/ 1000,
     );
     if (!mounted) return;
     setState(() => _disarmed = true);
+    AlarmActiveState.isRinging.value = false;
+    try {
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    } catch (_) {}
     _toast(
       'Snoozed until ${wake.hour.toString().padLeft(2, '0')}:${wake.minute.toString().padLeft(2, '0')}',
     );
@@ -540,9 +537,7 @@ class _AlarmActiveScreenState extends State<AlarmActiveScreen> {
                   ],
                   const SizedBox(height: 12),
                   Text(
-                    _pickExercise().isEmpty
-                        ? 'Need 5 more minutes? Snooze for 5 minutes.'
-                        : 'Need 5 more minutes? Do ${_pickExercise()['reps']} ${_pickExercise()['label']} first.',
+                    'Need 5 more minutes? Do 20 jumping jacks on camera.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Color(0xFF667085),

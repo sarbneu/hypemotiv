@@ -12,6 +12,8 @@ import 'package:hypemotiv/services/custom_sound_service.dart';
 import 'package:hypemotiv/services/hype_api.dart';
 import 'package:hypemotiv/services/notification_service.dart';
 import 'package:hypemotiv/services/proof_service.dart';
+import 'package:hypemotiv/models/task.dart';
+import 'package:hypemotiv/services/checklist_service.dart';
 import 'package:hypemotiv/services/sound_service.dart';
 import 'package:hypemotiv/services/tts_service.dart';
 import 'package:hypemotiv/models/alarm.dart';
@@ -87,12 +89,97 @@ class _ArenaScreenState extends State<ArenaScreen> {
 
   String _drillUrl = _fallbackSoundUrl;
   bool _audioLoading = false;
+  final ChecklistService _checklistService = ChecklistService();
+  List<Task> _checklistTasks = <Task>[];
 
   @override
   void initState() {
     super.initState();
     _loadDrill();
     _loadSavedAlarms();
+    _loadChecklistTasks();
+  }
+
+  Future<void> _loadChecklistTasks() async {
+    await _checklistService.seedDailyChecklist();
+    if (!mounted) return;
+    final List<Task> tasks = await _checklistService.getTodayTasks();
+    setState(() => _checklistTasks = tasks);
+  }
+
+  Future<void> _toggleChecklistTask(Task task) async {
+    await _checklistService.toggleTask(task.id);
+    await _loadChecklistTasks();
+  }
+
+  Future<void> _addChecklistTask() async {
+    final TextEditingController controller = TextEditingController();
+    final String? result = await showDialog<String>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Add To-Do Task'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(labelText: 'Task title'),
+          autofocus: true,
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    if (result != null && result.isNotEmpty) {
+      await _checklistService.addTask(
+        Task(
+          id: 'task_${DateTime.now().millisecondsSinceEpoch}',
+          title: result,
+          emoji: '📌',
+        ),
+      );
+      await _loadChecklistTasks();
+    }
+  }
+
+  Future<void> _editChecklistTask(Task task) async {
+    final TextEditingController controller = TextEditingController(text: task.title);
+    final String? result = await showDialog<String>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Edit To-Do Task'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(labelText: 'Task title'),
+          autofocus: true,
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (result != null && result.isNotEmpty) {
+      final Task updated = task.copyWith(title: result);
+      await _checklistService.addTask(updated);
+      await _loadChecklistTasks();
+    }
+  }
+
+  Future<void> _deleteChecklistTask(Task task) async {
+    await _checklistService.deleteTask(task.id);
+    await _loadChecklistTasks();
   }
 
   static const String _alarmsKey = 'hypemotiv_alarms';
@@ -653,6 +740,81 @@ class _ArenaScreenState extends State<ArenaScreen> {
                     label: '+ Add alarm',
                     icon: Icons.add,
                     onPressed: _createProtocol,
+                  ),
+                  const SizedBox(height: 32),
+                  SectionLabel(
+                    'Daily checklist & to-do',
+                    trailing:
+                        '${_checklistTasks.where((Task t) => t.completed).length} / ${_checklistTasks.length} done',
+                  ),
+                  const SizedBox(height: 12),
+                  for (final Task task in _checklistTasks)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: CyberCard(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            Text(
+                              task.emoji,
+                              style: const TextStyle(fontSize: 22),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                task.title,
+                                style: TextStyle(
+                                  color: task.completed
+                                      ? const Color(0xFF12B76A)
+                                      : const Color(0xFF1F2933),
+                                  fontSize: 14,
+                                  fontWeight: task.completed
+                                      ? FontWeight.bold
+                                      : FontWeight.w600,
+                                  decoration: task.completed
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Edit',
+                              icon: const Icon(Icons.edit, size: 18, color: Color(0xFF3D5AFE)),
+                              onPressed: () => _editChecklistTask(task),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete',
+                              icon: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFD92D20)),
+                              onPressed: () => _deleteChecklistTask(task),
+                            ),
+                            IconButton(
+                              tooltip: task.completed
+                                  ? 'Completed'
+                                  : 'Mark complete',
+                              icon: Icon(
+                                task.completed
+                                    ? Icons.check_circle
+                                    : Icons.circle_outlined,
+                                color: task.completed
+                                    ? const Color(0xFF12B76A)
+                                    : const Color(0xFF667085),
+                                size: 22,
+                              ),
+                              onPressed: () => _toggleChecklistTask(task),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 6),
+                  NeonButton(
+                    label: '+ Add to-do item',
+                    icon: Icons.add,
+                    primary: false,
+                    onPressed: _addChecklistTask,
                   ),
                 ],
               ),
